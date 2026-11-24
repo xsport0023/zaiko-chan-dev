@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>在庫ちゃん</title>
+  <!--
+    zaiko-chan 段 1 の画面（動く最小の画面。見た目・ゲージ・検索・写真は段 2〜段 5）。
+    画面の受け入れの基準 docs/design/s1c-acceptance-20261123.md 第4版。
+    ★ このページは誰でも読める。秘密を置かない（クライアント ID と受け口の URL は秘密ではない）。
+    外から読む部品は Google のサインイン（Google の配る 1 本）だけ。
+  -->
+  <script src="config.js"></script>
+  <script src="logic.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 12px; line-height: 1.5; max-width: 640px; }
+    h1 { font-size: 1.15rem; margin: 4px 0; } h2 { font-size: 1.05rem; margin: 4px 0; }
+    section { margin: 12px 0; }
+    button { font-size: 1rem; padding: 8px 12px; margin: 4px 4px 4px 0; min-height: 44px; }
+    ul.rows { list-style: none; padding: 0; margin: 0; }
+    ul.rows li { border: 1px solid #ccc; border-radius: 6px; margin: 6px 0; padding: 0; }
+    ul.rows li button { width: 100%; text-align: left; margin: 0; border: 0; background: transparent; }
+    .label { font-weight: bold; }
+    .muted { color: #555; font-size: 0.9rem; }
+    .msg { border-left: 4px solid #666; padding: 6px 10px; background: #f4f4f4; min-height: 1.5em; }
+    .unsaved { font-weight: bold; border: 2px solid #000; padding: 0 6px; margin-left: 8px; }
+    .value { font-size: 1.4rem; font-weight: bold; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; } dt { color: #555; } dd { margin: 0; }
+    .env { background: #fff3c4; border: 1px solid #c9a800; padding: 2px 8px; display: inline-block; }
+    pre { white-space: pre-wrap; word-break: break-all; background: #f6f6f6; padding: 6px; font-size: 0.85rem; }
+    footer { margin-top: 24px; color: #555; font-size: 0.8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>在庫ちゃん</h1>
+    <span id="env-label" class="env" hidden></span>
+    <span id="who" class="muted"></span>
+  </header>
+
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+  <div id="result" class="msg" role="status" aria-live="polite" hidden></div>
+  <div id="pending-bar" class="msg" hidden>
+    <p id="pending-text"></p>
+    <button type="button" id="check">結果を確かめる</button>
+    <button type="button" id="resend" hidden>送り直す</button>
+    <button type="button" id="pending-open" hidden>そのロールを開く</button>
+  </div>
+
+  <section id="signin">
+    <p id="signin-text">Google のアカウントでサインインしてください。</p>
+    <div id="g-button"></div>
+  </section>
+
+  <section id="view-list" hidden>
+    <h2>生地の一覧</h2>
+    <button type="button" id="list-reload">読み直す</button>
+    <button type="button" id="to-admin" hidden>確認の一覧（管理者）</button>
+    <ul id="fabric-list" class="rows"></ul>
+  </section>
+
+  <section id="view-fabric" hidden>
+    <button type="button" id="fabric-back">← 一覧へ</button>
+    <h2 id="fabric-title"></h2>
+    <p id="fabric-summary"></p>
+    <ul id="roll-list" class="rows"></ul>
+  </section>
+
+  <section id="view-roll" hidden>
+    <button type="button" id="roll-back">← 生地へ</button>
+    <h2 id="roll-title"></h2>
+    <dl id="roll-fields"></dl>
+    <div id="adjust" hidden>
+      <p>保存する残量: <span id="unsaved" class="unsaved" hidden>未保存</span><br><span id="adjusted" class="value"></span></p>
+      <div id="steps"></div>
+      <div id="type-row" hidden>
+        <p>減らす理由を選んでください:</p>
+        <label><input type="radio" name="save-type" value="use"> 使用</label>
+        <label><input type="radio" name="save-type" value="discard"> 廃棄</label>
+      </div>
+      <div id="reason-row" hidden>
+        <label for="reason">コメント（任意・500 字まで）</label><br>
+        <textarea id="reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea>
+      </div>
+      <button type="button" id="save">保存</button>
+    </div>
+    <button type="button" id="roll-reload">読み直す</button>
+  </section>
+
+  <section id="view-admin" hidden>
+    <button type="button" id="admin-back">← 一覧へ</button>
+    <h2>確認の一覧（管理者）</h2>
+    <p id="admin-empty" hidden>確かめが要る操作はありません。</p>
+    <ul id="admin-list" class="rows"></ul>
+  </section>
+
+  <section id="dev" hidden>
+    <h2>開発用の印（試験の道具）</h2>
+    <p class="muted">手順書 §2 の試験のためのボタン。本番のページには出ない。</p>
+    <button type="button" data-dev="double">同じ操作 ID で 2 回送る（T-18a）</button>
+    <button type="button" data-dev="discard">返事を捨てる（T-53a）</button>
+    <button type="button" data-dev="past">25 時間前の操作 ID で送る（T-51）</button>
+    <button type="button" data-dev="future">2 時間後の操作 ID で送る（T-51）</button>
+    <button type="button" data-dev="epoch">世代違いの操作 ID で送る（T-57）</button>
+    <button type="button" data-dev="unresolved">確認の一覧を送る（T-27）</button>
+    <button type="button" data-dev="tamper">署名を 1 文字変えたトークンで送る（T-65）</button>
+    <button type="button" data-dev="first">最初のトークンで送る（T-65・T-66）</button>
+    <pre id="dev-out"></pre>
+  </section>
+
+  <details id="details">
+    <summary>詳しく</summary>
+    <pre id="detail-text"></pre>
+  </details>
+
+  <footer id="version"></footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

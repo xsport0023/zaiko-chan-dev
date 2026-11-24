@@ -1,0 +1,371 @@
+/*
+ * zaiko-chan 段 1 の画面 ── 画面の中の判断（DOM に触らない部分）。
+ * 計画 zc-2026-11-s1c・画面の受け入れの基準 docs/design/s1c-acceptance-20261123.md 第4版（AC-U-*）。
+ * ブラウザでは window.ZcLogic、手元の試験（node:test）では module.exports で使う。
+ *
+ * 処理の説明（日本語）:
+ *  - 受け口の返事の符号（code）から「画面に出す文」と「次にできること」を決める表（読み取り・サインイン・保存・照会）。
+ *    次の動きは code だけで決め、ok や文の中身では決めない（AC-U-2）。
+ *  - 保存の操作 ID を作る（<世代>-<端末の時刻 ms 13 桁>-<乱数 16 文字>。乱数は呼ぶ側が crypto.getRandomValues で渡す）。
+ *  - 長さの単位の換算（0.1 m を 1）と、ボタンで残量を変えるときの範囲（0〜入荷時長さ）。
+ *  - 保存する残量を「元の残量 − 増減 ＝ 結果」の式で出す文（AC-U-W-13）と、保存の要求の本文を組む所（任意のコメントを含む ── AC-U-W-12）。
+ *  - トークンの中身から本人の sub を読む（表示と「同じ本人か」の判断だけ。署名は確かめない ── 確かめるのは受け口）。
+ *  - 期限切れのサインインし直しと、結果の分からない保存が重なったときの判断（AC-U-S-4）。
+ *  - 保存の返事・照会の答えのあと、結果の分からない保存を残すか・入力を空に戻すか・読み直すかの判断（saveFollowUp）。
+ *    同じ操作 ID の送り直しが「受け付けられなかった」と返っても、最初の送信の結果は決まらないので、保存は消さずに照会できる形に戻す。
+ *  ★ 画面の待ちの上限（20 秒 ── 仮の値）はここの WAIT_MS の 1 か所だけに置く（AC-U-8）。
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ZcLogic = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var UI_VERSION = 'ui-s1c-11';
+  var WAIT_MS = 20000; // 画面の待ちの上限（補遺 §6 の仮の値。AC-U-8）
+  var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
+  var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  var OP_ID_PATTERN = /^(\d{1,9})-(\d{13})-([0-9A-HJKMNP-TV-Z]{16})$/; // 受け口 02_util.gs の ZC_OP_ID_PATTERN_ と同じ
+
+  // ---- 符号の系統 ----
+  var REAUTH = ['NO_TOKEN', 'BAD_FORMAT', 'BAD_ALG', 'UNKNOWN_KID', 'BAD_KEY', 'BAD_SIGNATURE', 'WRONG_AUD', 'WRONG_ISS', 'MISSING_EXP', 'BAD_EXP', 'BAD_IAT', 'BAD_SUB'];
+  var ACCOUNT = ['NOT_REGISTERED', 'INACTIVE', 'BINDING_AMBIGUOUS', 'ALREADY_BOUND', 'NOT_GMAIL', 'EMAIL_NOT_VERIFIED'];
+  var VERIFIER = ['VERIFIER_UNAVAILABLE', 'VERIFIER_MISCONFIGURED'];
+  // 保存で「失敗と決まった」符号（受け口が failed の行を書いた・または同じ ID の記録の再生）。AC-U-W-6
+  var SAVE_FAILED = ['VERSION_CONFLICT', 'NOT_FOUND', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'OUT_OF_RANGE', 'BAD_KIND', 'NO_CHANGE', 'DATA_CONFLICT', 'FORBIDDEN_ROLE', 'STOPPED_NO_EFFECT'];
+  // ★ FORBIDDEN_ROLE（保存の業務の確かめ ── 08_w1.gs）と STOPPED_NO_EFFECT（持ち主が「途中で止まり、何もしなかった」と片づけた操作の再送 ── README）は、基準の AC-U-W-6 の列に無いが、受け口が failed の行の結果として返すので同じ扱いにした
+
+  var T = {
+    reauth: 'サインインし直してください',
+    expired: 'ログインし直してください（入力中の値はそのままです）',
+    account: 'このアカウントでは使えません（管理者に連絡してください）',
+    unavailable: 'いま使えません。しばらくしてから開き直してください',
+    maintenance: '保守中です。しばらくしてから開き直してください',
+    busy: '混み合っています。もう一度押してください',
+    checking: '確かめ中です。少し待ってから、もう一度押してください',
+    held: '管理者が確かめるまで、記録を変える操作はできません',
+    notFound: '見つかりません',
+    conflict: '記録が食い違っています（管理者が確かめます）',
+    readFailed: '読めませんでした。もう一度押してください',
+    forbidden: 'この画面は管理者だけです',
+    badRequest: '送った内容の形が正しくありません。画面を読み直してください',
+    stale: '画面を読み直してください',
+    unknown: '保存できたかどうか分かりません。「結果を確かめる」を押してください',
+    mismatch: 'この操作は受け付けられません',
+    unverifiable: '確かめられません。管理者に連絡してください',
+    unverifiableNotified: '確かめられません。管理者に知らせました', // 受け口が adminNotified を真で返したときだけ（AC-U-Q-5 第3版）
+    notReceivedNoBody: '届いていません。もう一度、値を合わせて保存してください',
+    notReceived: '届いていません。「送り直す」で同じ操作を送れます',
+    queryFailed: '確かめられませんでした。もう一度「結果を確かめる」を押してください',
+    queryMaintenance: '保守中です。保守が終わってから「結果を確かめる」を押してください（送り直しはしません）',
+    saved: '保存しました',
+  };
+  var SAVE_FAILED_TEXT = {
+    VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
+    NOT_FOUND: 'このロールは見つかりません',
+    DELETE_WAIT: 'このロールは削除待ちのため、変えられません',
+    NEEDS_STOCKTAKE: '棚卸しが要るため、変えられません（管理者に連絡してください）',
+    OUT_OF_RANGE: '範囲の外の値です',
+    BAD_KIND: '「使用」か「廃棄」を選び直してください',
+    NO_CHANGE: '値が変わっていません',
+    DATA_CONFLICT: '記録が食い違っています（管理者が確かめます）',
+    FORBIDDEN_ROLE: 'この操作は許されていません',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+
+  function has(list, code) { return list.indexOf(code) >= 0; }
+  function nonNegInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0; }
+  /** 受け口の残量の保存の結果の形か（08_w1.gs: { code: 'OK', rollId, version, remainingUnits, historyId, saveType }） */
+  function validSaveResult(r) {
+    return !!r && typeof r === 'object' && r.code === 'OK' && typeof r.rollId === 'string' && r.rollId !== '' && nonNegInt(r.version) && nonNegInt(r.remainingUnits);
+  }
+  /** 確かめられないときの文（AC-U-Q-5 第3版）: 受け口が adminNotified を真で返したときだけ「知らせました」。 */
+  function unverifiableText(data) {
+    return data && typeof data === 'object' && data.adminNotified === true ? T.unverifiableNotified : T.unverifiable;
+  }
+  function own(obj, key) { return typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key); }
+
+  /** 受け口の正規の返事の形か（ok は真偽・code と v は文字）。 */
+  function isReply(o) {
+    return !!o && typeof o === 'object' && !Array.isArray(o) && typeof o.ok === 'boolean' && typeof o.code === 'string' && typeof o.v === 'string';
+  }
+
+  /** 本人の確かめの系統（読み取り・サインイン・保存・照会で共通）。当たらなければ null。 */
+  function authKind(code) {
+    if (code === 'EXPIRED') return { kind: 'expired', text: T.expired };
+    if (has(REAUTH, code)) return { kind: 'reauth', text: T.reauth };
+    if (has(ACCOUNT, code)) return { kind: 'account', text: T.account };
+    if (has(VERIFIER, code)) return { kind: 'unavailable', text: T.unavailable };
+    return null;
+  }
+
+  /**
+   * 読み取り（listFabrics・getFabric・getRoll・listUnresolved）の返事。
+   * transport: 'response'（正規の返事を読めた）か、それ以外（timeout・network・unexpected）。
+   * 返す: { kind, text }。kind は ok・expired・reauth・account・unavailable・maintenance・busy・checking・held・notFound・conflict・forbidden・readFailed。
+   */
+  function readOutcome(transport, code) {
+    if (transport !== 'response') return { kind: 'readFailed', text: T.readFailed };
+    if (code === 'OK') return { kind: 'ok', text: '' };
+    var a = authKind(code);
+    if (a) return a;
+    switch (code) {
+      case 'MAINTENANCE': return { kind: 'maintenance', text: T.maintenance };
+      case 'BUSY': return { kind: 'busy', text: T.busy };
+      case 'CHECKING': return { kind: 'checking', text: T.checking };
+      case 'HELD_FOR_REVIEW': return { kind: 'held', text: T.held };
+      case 'NOT_FOUND': return { kind: 'notFound', text: T.notFound };
+      case 'DATA_CONFLICT': return { kind: 'conflict', text: T.conflict };
+      case 'FORBIDDEN_ROLE': return { kind: 'forbidden', text: T.forbidden };
+      case 'MISCONFIGURED': return { kind: 'unavailable', text: T.unavailable };
+      default: return { kind: 'readFailed', text: T.readFailed }; // STORE_UNAVAILABLE・知らない符号（AC-U-2）
+    }
+  }
+
+  /** サインイン（signin）の返事。OK のときだけ生地一覧へ進む（AC-U-S-1・AC-U-S-2）。 */
+  function signinOutcome(transport, code) {
+    if (transport !== 'response') return { kind: 'readFailed', text: T.readFailed };
+    if (code === 'OK') return { kind: 'ok', text: '' };
+    var a = authKind(code);
+    if (a) return a;
+    if (code === 'MISCONFIGURED') return { kind: 'unavailable', text: T.unavailable };
+    if (code === 'MAINTENANCE') return { kind: 'maintenance', text: T.maintenance };
+    if (code === 'BUSY') return { kind: 'busy', text: T.busy };
+    if (code === 'CHECKING') return { kind: 'checking', text: T.checking };
+    if (code === 'HELD_FOR_REVIEW') return { kind: 'held', text: T.held };
+    return { kind: 'readFailed', text: T.readFailed };
+  }
+
+  /**
+   * 保存（saveRemaining）の返事（AC-U-W-5〜W-10）。
+   * 返す: { outcome, text, next }
+   *  outcome: success（成功）・failed（失敗と決まった）・notAccepted（受け付けられなかったと決まった）・unknown（結果が分からない）・
+   *           mismatch（OPERATION_MISMATCH）・unverifiable（確かめられない）
+   *  next: reload（ロールを読み直す）・newId（やり直すなら新しい操作 ID）・resendSame（同じ操作 ID で送り直せる）・
+   *        query（同じ操作 ID で照会する）・signin（サインインし直す）・none（送り直さない）
+   * data: 返事の data（UNVERIFIABLE の adminNotified を見るためだけに使う。無ければ null）
+   */
+  function saveOutcome(transport, code, data) {
+    if (transport !== 'response') return { outcome: 'unknown', text: T.unknown, next: 'query' };
+    if (code === 'OK') {
+      // 成功と出すのは、結果の欄が受け口の保存の結果の形のときだけ（欠けていれば結果が分からないとして照会へ ── Codex 第2巡 C2-R12）
+      if (!validSaveResult(data && data.result)) return { outcome: 'unknown', text: T.unknown, next: 'query' };
+      return { outcome: 'success', text: T.saved, next: 'reload' };
+    }
+    if (has(SAVE_FAILED, code)) return { outcome: 'failed', text: SAVE_FAILED_TEXT[code], next: 'newId' };
+    if (code === 'OPERATION_MISMATCH') return { outcome: 'mismatch', text: T.mismatch, next: 'none' };
+    if (code === 'UNVERIFIABLE') return { outcome: 'unverifiable', text: unverifiableText(data), next: 'none' };
+    if (code === 'BUSY') return { outcome: 'notAccepted', text: T.busy, next: 'resendSame' }; // 錠の前の拒否（2026-11-23 ユーザー「推奨のとおり」）
+    if (code === 'MAINTENANCE') return { outcome: 'notAccepted', text: T.maintenance, next: 'none' };
+    if (code === 'STALE_OPERATION') return { outcome: 'notAccepted', text: T.stale, next: 'none' };
+    if (code === 'HELD_FOR_REVIEW') return { outcome: 'notAccepted', text: T.held, next: 'none' };
+    if (code === 'BAD_REQUEST') return { outcome: 'notAccepted', text: T.badRequest, next: 'none' }; // 本文の形の拒否（何も書かない ── 受け口の入口の順の 0）
+    var a = authKind(code);
+    if (a) return { outcome: 'notAccepted', text: a.text, next: a.kind === 'expired' || a.kind === 'reauth' ? 'signin' : 'none' };
+    // CHECKING・STORE_UNAVAILABLE・MISCONFIGURED・知らない符号: 成功とも失敗とも出さず照会へ（AC-U-W-8・AC-U-W-9）
+    return { outcome: 'unknown', text: T.unknown, next: 'query' };
+  }
+
+  /**
+   * 照会（query）の返事（§5 の AC-U-Q-1〜Q-10）。data は返事の data（無ければ null）。
+   * 返す: { outcome, text, next }（next は saveOutcome と同じ語。queryAgain は「同じ操作 ID で照会をくり返せる」）
+   */
+  function queryOutcome(transport, code, data) {
+    if (transport !== 'response') return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' };
+    var d = data && typeof data === 'object' ? data : {};
+    if (code === 'DONE') {
+      if (!validSaveResult(d.result)) return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 結果を読めない答えでは照会を閉じない（C2-R12）
+      return { outcome: 'success', text: T.saved, next: 'reload' };
+    }
+    if (code === 'FAILED') {
+      var rc = d.result && typeof d.result.code === 'string' ? d.result.code : '';
+      if (rc === '') return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 理由を読めない答えでは照会を閉じない
+      return { outcome: 'failed', text: own(SAVE_FAILED_TEXT, rc) ? SAVE_FAILED_TEXT[rc] : '保存できませんでした', next: 'newId' };
+    }
+    if (code === 'NOT_RECEIVED') {
+      if (d.resendable === true) return { outcome: 'notReceived', text: T.notReceived, next: 'resendSame' };
+      // 送り直さない（AC-U-Q-4）。理由は受け口の照会（11_query.gs）が返す STALE_OPERATION・HELD_FOR_REVIEW・CHECKING
+      var reasonText = { STALE_OPERATION: T.stale, HELD_FOR_REVIEW: T.held, CHECKING: T.checking };
+      return { outcome: 'notAccepted', text: own(reasonText, d.reason) ? reasonText[d.reason] : T.stale, next: 'none' };
+    }
+    if (code === 'UNVERIFIABLE') return { outcome: 'unverifiable', text: unverifiableText(d), next: 'none' };
+    if (code === 'CHECKING') return { outcome: 'unknown', text: T.checking, next: 'queryAgain' };
+    if (code === 'MAINTENANCE') return { outcome: 'unknown', text: T.queryMaintenance, next: 'queryAgain' };
+    if (code === 'OPERATION_MISMATCH') return { outcome: 'mismatch', text: T.mismatch, next: 'none' };
+    var a = authKind(code);
+    if (a) return { outcome: 'unknown', text: a.text, next: a.kind === 'expired' || a.kind === 'reauth' ? 'signin' : 'queryAgain' };
+    return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // QUERY_FAILED・BUSY・知らない符号
+  }
+
+  // ---- 操作 ID（補遺 §5.1。AC-U-W-4） ----
+  /** epoch: 世代（整数）。nowMs: 端末の時刻（ms）。bytes: 乱数のバイト 16 個以上（crypto.getRandomValues）。 */
+  function newOperationId(epoch, nowMs, bytes) {
+    if (typeof epoch !== 'number' || !isFinite(epoch) || Math.floor(epoch) !== epoch || epoch < 0 || epoch > 999999999) throw new Error('bad epoch');
+    if (typeof nowMs !== 'number' || !isFinite(nowMs) || nowMs < 1e12 || nowMs >= 1e13) throw new Error('bad time');
+    if (!bytes || bytes.length < 16) throw new Error('bad random');
+    var r = '';
+    for (var i = 0; i < 16; i++) r += CROCKFORD.charAt(bytes[i] & 31);
+    return String(epoch) + '-' + String(Math.floor(nowMs)) + '-' + r;
+  }
+
+  // ---- 長さ（0.1 m を 1。AC-U-6） ----
+  function unitsText(u) {
+    if (u === null || u === undefined) return '確認中';
+    if (typeof u !== 'number' || !isFinite(u)) return '確認中';
+    return (u / 10).toFixed(1) + ' m';
+  }
+  var STEPS = [
+    { label: '−1 m', delta: -10 },
+    { label: '−0.1 m', delta: -1 },
+    { label: '＋0.1 m', delta: 1 },
+    { label: '＋1 m', delta: 10 },
+  ];
+  /** ボタンで変えた次の値（0〜入荷時長さの外へは進めない）。 */
+  function stepValue(value, delta, max) {
+    var n = value + delta;
+    if (n < 0) n = 0;
+    if (n > max) n = max;
+    return n;
+  }
+  function canStep(value, delta, max) { return stepValue(value, delta, max) !== value; }
+
+  /** 保存の種別: 減らすときは選んだもの（use・discard）、増やすときは送らない（受け口が訂正と決める）。 */
+  function saveTypeFor(current, adjusted, chosen) {
+    if (adjusted < current) return chosen === 'use' || chosen === 'discard' ? chosen : null;
+    return undefined;
+  }
+
+  /** 保存する残量の式（AC-U-W-13）。例「32.0 m − 1.0 m ＝ 31.0 m」。変えていなければ「32.0 m（変更なし）」。 */
+  function adjustText(current, adjusted) {
+    if (typeof current !== 'number' || typeof adjusted !== 'number') return '';
+    if (adjusted === current) return unitsText(current) + '（変更なし）';
+    var sign = adjusted < current ? ' − ' : ' ＋ ';
+    return unitsText(current) + sign + unitsText(Math.abs(adjusted - current)) + ' ＝ ' + unitsText(adjusted);
+  }
+
+  /** コメントの長さが上限の内か（空も可。AC-U-W-12）。 */
+  function reasonOk(reason) {
+    return reason === undefined || reason === null || (typeof reason === 'string' && reason.length <= REASON_MAX);
+  }
+
+  /**
+   * 保存の要求の本文（トークンは呼ぶ側が足す）。s: { operationId, roll, adjusted, chosen, reason }
+   * 減らすときだけ saveType（use・discard）を入れる。コメントは前後の空白を除いて、空でなければ入れる。
+   */
+  function savePayload(s) {
+    var body = { kind: 'saveRemaining', operationId: s.operationId, rollId: s.roll.rollId, version: s.roll.version, remainingUnits: s.adjusted };
+    var type = saveTypeFor(s.roll.remainingUnits, s.adjusted, s.chosen);
+    if (type) body.saveType = type;
+    var r = typeof s.reason === 'string' ? s.reason.trim() : '';
+    if (r !== '') body.reason = r;
+    return body;
+  }
+
+  /** 残量を変えたときに出す欄（AC-U-W-2: 減らすときだけ種別。AC-U-W-12: 使用・廃棄・訂正のどれでもコメント）。 */
+  function formShape(current, adjusted) {
+    var changed = typeof current === 'number' && typeof adjusted === 'number' && adjusted !== current;
+    return { showType: changed && adjusted < current, showReason: changed };
+  }
+
+  /**
+   * 保存の返事・照会の答え（o は saveOutcome か queryOutcome の答え）のあと、結果の分からない保存をどうするか。
+   * resent: その返事が、同じ操作 ID の送り直し（2 回目以降の送信）への返事か。
+   * 返す: { keep, clearInput, reload, signin }
+   *  keep: null（保存を消す）・'unknown'（結果が分からない: 照会できる）・'resendable'（同じ操作 ID で送り直せる）
+   *  clearInput: 調整値とコメントを空に戻すか（成功のときだけ。失敗では残す ── AC-U-W-6・AC-U-W-12）
+   *  reload: ロールを読み直すか（成功のとき ── AC-U-W-5）
+   *  signin: サインインし直しを求めるか
+   */
+  function saveFollowUp(o, resent) {
+    var r = { keep: null, clearInput: false, reload: false, signin: o.next === 'signin' };
+    if (o.outcome === 'success') { r.clearInput = true; r.reload = true; return r; }
+    if (o.next === 'resendSame') { r.keep = 'resendable'; return r; }
+    if (o.next === 'query' || o.next === 'queryAgain') { r.keep = 'unknown'; return r; }
+    if (o.outcome === 'unknown') { r.keep = 'unknown'; return r; } // 照会の途中の期限切れなど（AC-U-Q-10）
+    // 期限切れ・トークンの形の拒否（サインインし直し）: 保存を操作 ID ごと残し、サインインし直したあと、まず元の ID で照会する。
+    // 照会が「届いていない・送り直せる」と答えたら、同じ ID で送り直せる（T-66 ①④⑤。Codex tg-s1c-ui 第1巡 C2-R1）
+    if (o.outcome === 'notAccepted' && o.next === 'signin') { r.keep = 'unknown'; return r; }
+    // 送り直しが受け付けられなかったと決まっても、最初の送信の結果は決まらない。保存を消さず、照会できる形に戻す（AC-U-S-4）
+    if (o.outcome === 'notAccepted' && resent === true) { r.keep = 'unknown'; return r; }
+    return r; // failed・最初の送信の notAccepted・mismatch・unverifiable: 保存を消す（調整値とコメントは残す）
+  }
+
+  /**
+   * 保存ボタンを押せるか（AC-U-W-2・AC-U-R-5・AC-U-W-4・AC-U-Q-11・AC-U-W-12）。
+   * s: { editable, epoch, current, adjusted, chosen, reason, busy, pending }
+   */
+  function canSave(s) {
+    if (!s || s.busy || s.pending) return false;
+    if (!reasonOk(s.reason)) return false;
+    if (s.editable !== true) return false;
+    if (typeof s.epoch !== 'number') return false;
+    if (typeof s.current !== 'number' || typeof s.adjusted !== 'number') return false;
+    if (s.adjusted === s.current) return false;
+    if (s.adjusted < s.current && saveTypeFor(s.current, s.adjusted, s.chosen) === null) return false;
+    return true;
+  }
+
+  // ---- 表示の文 ----
+  var ROLL_STATUS = { unused: '未使用', in_use: '使いかけ', delete_wait: '0 m（削除待ち）', retired: '廃棄済み', needs_review: '要確認' };
+  function rollStatusText(status) { return Object.prototype.hasOwnProperty.call(ROLL_STATUS, status) ? ROLL_STATUS[status] : '不明'; }
+  /** ロール詳細で残量を変えてよいか（通常の状態・残量が数・世代がある）。 */
+  function rollEditable(roll, epoch) {
+    return !!roll && (roll.status === 'unused' || roll.status === 'in_use') && typeof roll.remainingUnits === 'number' && typeof roll.initialUnits === 'number' && typeof roll.version === 'number' && typeof epoch === 'number';
+  }
+  /** 生地の集計の文（AC-U-R-1）。 */
+  function fabricSummaryText(f) {
+    if (!f) return '';
+    if (f.checking) return f.conflict ? T.conflict : '確認中';
+    return '合計 ' + unitsText(f.totalUnits) + '・' + String(f.count) + ' 本';
+  }
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加' };
+  var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
+  function opKindText(k) { return Object.prototype.hasOwnProperty.call(OP_KIND, k) ? OP_KIND[k] : String(k); }
+  function opStatusText(s) { return Object.prototype.hasOwnProperty.call(OP_STATUS, s) ? OP_STATUS[s] : String(s); }
+
+  // ---- トークンの中身（AC-U-S-5。署名は確かめない） ----
+  function b64urlToString(s) {
+    var b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    if (typeof atob === 'function' && typeof TextDecoder === 'function') {
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+    return Buffer.from(b64, 'base64').toString('utf8');
+  }
+  /** { sub, exp } か null。 */
+  function tokenClaims(token) {
+    try {
+      var parts = String(token).split('.');
+      if (parts.length !== 3) return null;
+      var p = JSON.parse(b64urlToString(parts[1]));
+      if (!p || typeof p.sub !== 'string' || p.sub === '') return null;
+      return { sub: p.sub, exp: typeof p.exp === 'number' ? p.exp : null };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * サインインし直したときの判断（AC-U-S-4）。pending: 結果の分からない保存（{ sub, operationId, … }）か null。
+   * 返す: none（照会するものが無い）・queryFirst（同じ本人: まず元の操作 ID で照会する）・
+   *       setAside（別の本人: 前の入力と結果を見せも送りもせず、元の操作 ID を前の本人にひもづけて残す）。
+   * ★ どの場合も、サインインし直しをきっかけに保存を送らない。
+   */
+  function resigninDecision(pending, newSub) {
+    if (!pending) return 'none';
+    return pending.sub === newSub ? 'queryFirst' : 'setAside';
+  }
+
+  return {
+    UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
+    REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED,
+    isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
+    newOperationId: newOperationId, unitsText: unitsText, stepValue: stepValue, canStep: canStep, saveTypeFor: saveTypeFor, canSave: canSave, adjustText: adjustText, reasonOk: reasonOk, savePayload: savePayload, formShape: formShape, saveFollowUp: saveFollowUp,
+    rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, opKindText: opKindText, opStatusText: opStatusText,
+    tokenClaims: tokenClaims, resigninDecision: resigninDecision, validSaveResult: validSaveResult,
+  };
+});
