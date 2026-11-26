@@ -64,7 +64,7 @@
   function draftOf(rollId) { return Object.prototype.hasOwnProperty.call(state.drafts, rollId) ? state.drafts[rollId] : null; }
   function busySaving() { return !!state.pending && state.pending.inflight === true; }
   function canAct() { return state.authed && !state.signing; } // 受け口へ読み取り・保存・照会を送ってよいか（区切りの内で、サインインが通っている）
-  function editLocked() { return !canAct() || busySaving() || state.navLoading || !!state.pending; }
+  function editLocked() { return !canAct() || busySaving() || state.navLoading || !!state.pending || devRunning(); }
 
   // ---- 受け口への呼び出し ----
   // 返す: { gen, transport: 'response', reply } か { gen, transport: 'timeout' | 'network' | 'unexpected' }
@@ -72,21 +72,55 @@
     var gen = state.gen;
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, L.WAIT_MS);
-    return fetch(cfg.gasUrl, {
+    var opts = {
       method: 'POST', body: JSON.stringify(body), redirect: 'follow', credentials: 'omit', cache: 'no-store', signal: controller.signal,
-    }).then(function (res) {
+    };
+    var mark = dev ? timingStart() : null; // 送る直前（C4 の道具 2。本文を組んだあと）
+    return fetch(cfg.gasUrl, opts).then(function (res) {
       return res.text();
     }).then(function (text) {
+      if (mark) timingEnd(mark); // 本文を読み終えた時点（形の確かめの前）
       var d = null;
       try { d = JSON.parse(text); } catch (e) { d = null; }
       if (!L.isReply(d)) return { gen: gen, transport: 'unexpected' };
       return { gen: gen, transport: 'response', reply: d };
     }, function (err) {
+      if (mark) timingEnd(mark);
       return { gen: gen, transport: err && err.name === 'AbortError' ? 'timeout' : 'network' };
     }).then(function (r) {
       clearTimeout(timer);
+      if (mark) { recordTiming(body.kind, r, mark); if (mark.end !== null) r.ms = mark.end - mark.t0; } // r.ms: 道具の行も同じ計測値を使う（C4T-R12）
       return r;
     });
+  }
+  // ---- 計時（C4 の道具 2。?dev=1 のときだけ。画面のふるまいには使わない） ----
+  function clockMs() { return typeof performance !== 'undefined' && performance && typeof performance.now === 'function' ? performance.now() : Date.now(); }
+  var timings = []; // 最後の 200 回
+  var timingSeq = 0;
+  var lastCallEnd = null; // いちばん最近に本文を読み終えた時刻
+  var inFlight = 0; // 送って、まだ本文を読み終えていない呼び出しの数
+  // 送る直前: 前の呼び出しが終わっていれば間（ms）を、まだ終わっていない呼び出しがあれば重なりの数を、この時点で決める
+  function timingStart() {
+    var m = { t0: clockMs(), end: null, gapMs: null, overlap: inFlight, gen: state.gen };
+    if (inFlight === 0 && lastCallEnd !== null) m.gapMs = m.t0 - lastCallEnd;
+    inFlight++;
+    return m;
+  }
+  function timingEnd(m) {
+    if (m.end !== null) return;
+    m.end = clockMs();
+    if (m.gen !== state.gen) return; // 前の区切りの呼び出しの終わりは、いまの区切りの間・重なりを動かさない（C4T-R11）
+    inFlight = Math.max(0, inFlight - 1);
+    lastCallEnd = m.end;
+  }
+  // 区切りを作る時点: 間と重なりの数えを、新しい区切りで始め直す
+  function timingSeparate() { inFlight = 0; lastCallEnd = null; }
+  // 一覧に残すのは、いまの区切り（本人の世代）で送り、いまの区切りで返った呼び出しだけ（C4T-R3）
+  function recordTiming(kind, r, m) {
+    if (m.gen !== state.gen || m.end === null) return;
+    timingSeq++;
+    timings.push({ seq: timingSeq, at: new Date(), kind: kind, result: r.transport === 'response' ? r.reply.code : r.transport, ms: m.end - m.t0, gapMs: m.gapMs, overlap: m.overlap, t: r.transport === 'response' && r.reply.t && typeof r.reply.t === 'object' ? r.reply.t : null });
+    if (timings.length > 200) timings.shift();
   }
   function fresh(r) { return r.gen === state.gen; } // いまの本人の世代で送った要求の返事か
   // 「詳しく」と版の印に、いまの世代の返事だけを写す
@@ -138,7 +172,7 @@
   function showView(name) {
     state.view = name;
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
-    show('dev', dev && state.token !== null && name === 'roll'); // 試験の道具はロール詳細でだけ使える
+    show('dev', dev && state.token !== null && name !== 'admin'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
     renderPendingBar();
   }
   // 受け口が期限切れ・トークンの形の拒否で断った: ここから、サインインが通るまで何も送らない（画面は残して変えさせない ── 入力は下書きに残る）
@@ -181,6 +215,7 @@
     if (state.pending) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId });
     state.pending = null;
     state.gen += 1;
+    devSeparate();
     state.nav += 1; state.navLoading = false;
     state.user = null; state.adminAllowed = false; state.resumeView = null; state.firstToken = null;
     show('to-admin', false);
@@ -210,6 +245,7 @@
   // サインインを送る時点の区切り（対応表 §0.1）。待っている返事をすべて無効にし、待ちの印を戻し、画面を閉じる
   function beginSignin() {
     state.gen += 1; // 区切りの前に送ったどの返事も、もう効かせない（読み取り・保存・照会・開発用の印・「詳しく」）
+    devSeparate();
     state.authed = false;
     state.nav += 1; state.navLoading = false; state.navTarget = null; // 待っている読み取りを捨て、待ちの印を戻す
     var p = state.pending;
@@ -323,11 +359,15 @@
   // 返す: 読めたら true（Promise）。そのロールの下書きがあれば出す（無ければ今の残量から始める）
   function openRoll(rollId) {
     if (!canAct() || (state.rollId !== rollId && !leaveRollOk())) return Promise.resolve(false);
+    var staleSeqAtSend = devStaleSeq; // 道具の保存より前に送った読み取りでは、読み直しの印を外さない（C4V-R3）
+    var toolRunningAtSend = devRunning();
     return navRead({ kind: 'getRoll', rollId: rollId }, function (r) {
       var d = dataOf(r) || {};
       state.rollId = rollId;
       state.roll = d.roll || null;
       state.rollEpoch = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined; // 世代は表示中のデータと組にして持つ
+      // 読み直せた（C4T-R13）: 道具が止まってから送った読み取りで、保存できるロールを読めたときだけ外す（C4V-R3）
+      if (devStaleRoll === rollId && !toolRunningAtSend && !devRunning() && staleSeqAtSend === devStaleSeq && L.rollEditable(state.roll, state.rollEpoch)) devStaleRoll = null;
       if (state.roll && state.roll.fabricId) state.fabricId = state.roll.fabricId;
       var editable = L.rollEditable(state.roll, state.rollEpoch);
       var dr = draftOf(rollId);
@@ -386,7 +426,7 @@
       for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === dr.chosen; radios[i].disabled = locked; }
       $('save').disabled = !L.canSave(saveState());
     }
-    $('roll-reload').disabled = state.navLoading || busySaving();
+    $('roll-reload').disabled = state.navLoading || busySaving() || devRunning(); // devRunning: 続けて保存・読むの合間に読み直して、道具の読み直しの印を先に外さない
   }
 
   // 保存ボタンを押せるかの判断に渡すもの（logic.js の canSave）
@@ -396,7 +436,7 @@
     return {
       editable: L.rollEditable(roll, state.rollEpoch) && !!dr && state.view === 'roll', epoch: state.rollEpoch,
       current: roll ? roll.remainingUnits : undefined, adjusted: dr ? dr.adjusted : undefined, chosen: dr ? dr.chosen : null, reason: dr ? dr.reason : '',
-      busy: !canAct() || state.navLoading || busySaving(), pending: state.pending,
+      busy: !canAct() || state.navLoading || busySaving() || devRunning() || (devStaleRoll !== null && !!roll && devStaleRoll === roll.rollId), pending: state.pending, // devRunning: 続けて保存・続けて読むの間（C4 の道具）
     };
   }
 
@@ -629,6 +669,215 @@
       });
     },
   };
+  // ---- C4 の道具（案 docs/plans/c4-tools-draft-20261124.md の道具 2〜5） ----
+  // devBusy: 続けて保存・続けて読むが動いている区切り（本人の世代）。null なら動いていない。区切りを作る時点で null に戻す（beginSignin・switchPerson）
+  var devBusy = null;
+  function devRunning() { return devBusy !== null && devBusy === state.gen; }
+  // 道具のあとで、まだ読み直せていないロール（続けて保存を始めた時点で立てる）。読み直しが通るまで、そのロールで続けて保存を始めない（C4T-R13）
+  var devStaleRoll = null;
+  var devStaleSeq = 0; // 道具が保存を送るたび・印を立てるたびに進める。これより前に送った読み取りは、印を外す根拠にしない
+  function devFree() {
+    if (devRunning()) { devOut(['ほかの道具が動いています。終わるまで待ってください']); return false; }
+    if (!canAct()) return false;
+    if (state.pending) { devOut(['結果を確かめていない保存があります。先に確かめてください']); return false; }
+    if (state.navLoading) { devOut(['読み込みを待っています。終わってから押してください']); return false; } // ロールを読み直している間は始めない（C4T-R10）
+    return true;
+  }
+  var photoSeq = 0; // 写真の処理の番号。道具を始めるたびに進め、途中の写真の処理の結果を書かせない（C4T-R4）
+  function devStart() { devBusy = state.gen; photoSeq++; if ($('dev-photo')) $('dev-photo').disabled = true; renderRoll(); }
+  // 終わり: 始めたときの区切りのままのときだけ、操作の可否と画面を戻す（前の区切りの終わりは、いまの画面に作用させない ── C4T-R3）
+  function devEnd(gen) {
+    if (gen !== state.gen || devBusy !== gen) return;
+    devBusy = null;
+    if ($('dev-photo')) $('dev-photo').disabled = false;
+    renderRoll();
+  }
+  // 区切りを作る時点（beginSignin・switchPerson）: その区切りの道具を終わったことにする。遅れて届く返事は gen の照らしで捨てる
+  function devSeparate() {
+    devBusy = null;
+    timingSeparate();
+    if (dev && $('dev-photo')) $('dev-photo').disabled = false;
+  }
+  function msText(r) { return typeof r.ms === 'number' ? Math.round(r.ms) + ' ms' : '─'; } // 計時の一覧と同じ値（送る直前から本文を読み終えるまで）
+  // 道具の保存の結果を、表示中のロールと（まだ変えていない）下書きにそろえる。表示・下書きの base・保存の更新番号が食い違わないように（C4V-R2）
+  function devMirrorRoll(rid, roll) {
+    if (!(state.roll && state.roll.rollId === rid)) return;
+    state.roll = roll;
+    var dr = draftOf(rid);
+    if (!dr || dr.adjusted === dr.base) state.drafts[rid] = { adjusted: roll.remainingUnits, chosen: null, reason: '', base: roll.remainingUnits };
+  }
+  function rollOf(r) { return r.transport === 'response' && r.reply.code === 'OK' && r.reply.data && r.reply.data.roll ? r.reply.data.roll : null; }
+  // 受け口が期限切れ・トークンの形で断った: 画面の読み取りと同じく、サインインし直しが通るまで何も送らない（C4T-R1）
+  function devAuthRejected(r) {
+    if (r.transport !== 'response') return false;
+    var o = L.readOutcome('response', r.reply.code);
+    if (o.kind !== 'expired' && o.kind !== 'reauth') return false;
+    needSignin(o.text);
+    return true;
+  }
+  // 道具 2: 計時の一覧を写す（タブ区切り。貼り付けて渡す）
+  DEV.timings = function () {
+    devOut([L.TIMING_HEADER].concat(timings.map(L.timingRow)).concat(['（' + timings.length + ' 回。画面 ' + L.UI_VERSION + '）']));
+  };
+  // 道具 3: 続けて保存（ロール詳細で。1 回ごとに 0.1 m 減らす「使用」の保存）。
+  // 再開の案 docs/plans/resume-s1c-20261124.md §3.3 の表: 成功は次へ ／ BUSY は読み直して次へ ／ それ以外はその場で止め、その回の保存を
+  // 画面の「保存」ボタンで送ったときと同じ扱い（applySaveOutcome）に渡す。結果の分からない保存の照会・送り直しは、画面の仕組みだけが持つ（前提 ⑭）
+  function devSeries(n) {
+    if (!devFree()) return;
+    if (!state.roll || state.view !== 'roll' || !L.rollEditable(state.roll, state.rollEpoch)) { devOut(['保存できるロールの詳細を開いてから押してください']); return; }
+    if (devStaleRoll !== null && devStaleRoll === state.roll.rollId) { devOut(['このロールをまだ読み直せていません。「読み直す」を押し、読み終えてから押してください']); return; }
+    var drNow = draftOf(state.roll.rollId);
+    if (drNow && drNow.adjusted !== drNow.base) { devOut(['入力を変えています。保存するか、元に戻してから押してください']); return; } // 下書きを黙って捨てない
+    var gen = state.gen;
+    var roll0 = state.roll;
+    var rid = roll0.rollId;
+    var epoch = state.rollEpoch;
+    var label = textOf(roll0.fabricName) + ' ' + textOf(roll0.rollLabel);
+    var startUnits = roll0.remainingUnits;
+    if (startUnits < n) { devOut(['残量が足りません（' + n + ' 回で ' + L.unitsText(n) + ' 減る）']); return; }
+    var cur = { version: roll0.version, remaining: startUnits };
+    var lines = ['続けて保存 ' + n + ' 回: ' + label + '（はじめ ' + L.unitsText(startUnits) + '）'];
+    var okCount = 0;
+    var i = 0;
+    var stopped = '';
+    var summary = function () { return '成功 ' + okCount + ' 回' + (stopped ? '・' + stopped : ''); };
+    // 送る直前の確かめ: 区切りが替わっていれば黙って終える。同じ区切りでサインインし直しが要るなら、送らずに止めて出す
+    var live = function () {
+      if (gen !== state.gen) return false;
+      if (!canAct()) { if (!stopped) stopped = i + ' 回目のあとサインインし直しが要るので止めた'; devOut(lines.concat([summary()])); devEnd(gen); return false; }
+      return true;
+    };
+    var finish = function () {
+      if (!live()) return;
+      callApi(withToken({ kind: 'getRoll', rollId: rid })).then(function (r) {
+        if (gen !== state.gen) return;
+        if (devAuthRejected(r)) { devOut(lines.concat([summary(), 'おわりの読み直しで、受け口がサインインし直しを求めました（' + r.reply.code + '）'])); devEnd(gen); return; }
+        var d = rollOf(r);
+        var endUnits = d ? d.remainingUnits : null;
+        lines.push(summary());
+        lines.push('おわりの残量 ' + (endUnits === null ? '読めない' : L.unitsText(endUnits)) + '（見込み ' + L.unitsText(startUnits - okCount) + '）: ' + (endUnits === startUnits - okCount ? '合う' : '合わない'));
+        devOut(lines);
+        devEnd(gen);
+        if (state.view === 'roll' && state.rollId === rid) openRoll(rid);
+      });
+    };
+    var reread = function () {
+      if (!live()) return;
+      callApi(withToken({ kind: 'getRoll', rollId: rid })).then(function (r) {
+        if (gen !== state.gen) return;
+        if (devAuthRejected(r)) { stopped = i + ' 回目のあと、読み直しで受け口がサインインし直しを求めたので止めた（' + r.reply.code + '）'; devOut(lines.concat([summary()])); devEnd(gen); return; }
+        var d = rollOf(r);
+        if (!d) { stopped = i + ' 回目のあと読み直せず止めた（' + (codeOf(r) || r.transport) + '）'; finish(); return; }
+        // 画面と同じ条件で、保存できる状態か・始めたときと同じ世代かを確かめる（C4V-R1）。違えば送らずに止める
+        var e = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined;
+        if (!L.rollEditable(d, e) || e !== epoch) { stopped = i + ' 回目のあと、読み直したロールが保存できる状態でない（または世代が替わった）ので止めた'; finish(); return; }
+        cur = { version: d.version, remaining: d.remainingUnits };
+        devMirrorRoll(rid, d);
+        step();
+      });
+    };
+    var step = function () {
+      if (!live()) return;
+      if (i >= n) { finish(); return; }
+      if (cur.remaining < 1) { stopped = i + ' 回目のあと残量が 0 になったので止めた'; finish(); return; } // 読み直しで減っていた（ほかの人の保存）
+      i++;
+      var opId = L.newOperationId(epoch, Date.now(), randomBytes());
+      // 本文は画面の保存と同じ組み立て（logic.js の savePayload）。種別は「使用」
+      var body = L.savePayload({ operationId: opId, roll: { rollId: rid, version: cur.version, remainingUnits: cur.remaining }, adjusted: cur.remaining - 1, chosen: 'use', reason: '' });
+      // 画面の保存と同じ形の「送っている保存」にする。返事の前に区切りが替わっても、画面の仕組み（beginSignin・照会）がこの保存を扱う
+      var p = { sub: state.sub, operationId: opId, payload: body, rollId: rid, label: label, base: cur.remaining, phase: 'sending', sends: 1, seq: 1, inflight: true };
+      state.pending = p;
+      state.last.operationId = opId;
+      devStaleSeq++; // この保存より前に送った読み取りは、読み直しの根拠にしない
+      callApi(withToken(body)).then(function (r) {
+        if (!fresh(r) || state.pending !== p || p.seq !== 1) return; // 区切りのあと: この保存は画面の仕組みが扱う
+        p.inflight = false;
+        var dec = L.seriesDecision(r.transport, codeOf(r), r.transport === 'response' ? r.reply.data : null);
+        lines.push(i + '\t' + opId + '\t' + (codeOf(r) || r.transport) + '\t' + msText(r));
+        if (dec.next === 'continue') {
+          state.pending = null; okCount++; cur = { version: dec.result.version, remaining: dec.result.remainingUnits };
+          // 表示中のロールに、受け口が返した残量と更新番号を写す（画面に渡すときに、表示・下書きの base・本文の更新番号がそろう ── 点検で見つけた形）
+          if (state.roll && state.roll.rollId === rid) devMirrorRoll(rid, Object.assign({}, state.roll, { remainingUnits: cur.remaining, version: cur.version })); // 状態（未使用・使いかけ）は写さない（受け口の決め方を画面で推し量らない。おわりの読み直しで正しくなる）
+          devOut(lines.concat(['（' + i + ' / ' + n + '）'])); step(); return;
+        }
+        if (dec.next === 'reread') { state.pending = null; devOut(lines.concat(['（' + i + ' / ' + n + '）'])); reread(); return; }
+        // それ以外: その場で止め、画面の保存の返事と同じ扱いに渡す（結果の分からない形なら帯・「結果を確かめる」・「送り直す」が働く）
+        stopped = i + ' 回目で止め、その保存を画面の扱いに渡した（' + (codeOf(r) || r.transport) + '）';
+        devOut(lines.concat([summary(), '★ この回の結果は、画面の上の文で確かめてください（結果の分からない形なら帯も出ます。操作 ID ' + opId + '）']));
+        devEnd(gen);
+        note(r);
+        applySaveOutcome(p, L.saveOutcome(r.transport, codeOf(r), r.transport === 'response' ? r.reply.data : null), r);
+      });
+    };
+    result(''); // 画面の保存の入口と同じく、前の保存の結果の文を消す
+    devStaleSeq++;
+    devStaleRoll = rid; // 保存を送り始めると、画面の state.roll は古くなる。どう終わっても、読み直しが通るまで次を始めない（C4T-R13）
+    devStart();
+    devOut(lines);
+    step();
+  }
+  DEV.series10 = function () { devSeries(10); };
+  DEV.series30 = function () { devSeries(30); };
+  // 道具 4: 続けて読む（いまの画面に合わせて 10 回。重ねない。時間の内訳は計時の一覧）
+  DEV.reads10 = function () {
+    if (!devFree()) return;
+    var body = state.view === 'roll' && state.rollId ? { kind: 'getRoll', rollId: state.rollId } : state.view === 'fabric' && state.fabricId ? { kind: 'getFabric', fabricId: state.fabricId } : { kind: 'listFabrics' };
+    var gen = state.gen;
+    var lines = ['続けて読む 10 回: ' + body.kind];
+    var k = 0;
+    var next = function () {
+      if (gen !== state.gen) return;
+      if (!canAct()) { devOut(lines.concat([k + ' 回目のあとサインインし直しが要るので止めた'])); devEnd(gen); return; }
+      if (k >= 10) { devOut(lines.concat(['おわり（「計時を写す」で内訳を出せます）'])); devEnd(gen); return; }
+      k++;
+      callApi(withToken(body)).then(function (r) {
+        if (gen !== state.gen) return;
+        lines.push(k + '\t' + (codeOf(r) || r.transport) + '\t' + msText(r));
+        if (devAuthRejected(r)) { devOut(lines.concat([k + ' 回目で受け口がサインインし直しを求めたので止めた'])); devEnd(gen); return; }
+        devOut(lines);
+        next();
+      });
+    };
+    devStart();
+    next();
+  };
+  // 道具 5: 写真を縮める（B-11。どこにも送らない）。続けて保存・読むの間は受け付けず、その間に終わった結果は欄に書かない（C4T-R4）
+  var PHOTO_LONG = 1600; // 設計書 §2.3 の案
+  var PHOTO_LIMIT = 2000000; // 設計書 §3.2 の案（受け口の上限）
+  var PHOTO_QUALITY = 0.8; // ★ 仮の値
+  function devPhoto(file) {
+    if (!file || devRunning()) return;
+    var mySeq = ++photoSeq;
+    var mine = function () { return mySeq === photoSeq && !devRunning(); }; // 途中で道具が始まった（終わったあとも）なら書かない
+    var t0 = clockMs();
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var fit = L.fitLongSide(img.naturalWidth, img.naturalHeight, PHOTO_LONG);
+      if (!fit) { URL.revokeObjectURL(url); if (mine()) devOut(['寸法を読めませんでした']); return; }
+      var canvas = document.createElement('canvas');
+      canvas.width = fit.w;
+      canvas.height = fit.h;
+      canvas.getContext('2d').drawImage(img, 0, 0, fit.w, fit.h);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(function (blob) {
+        var ms = Math.round(clockMs() - t0);
+        if (!mine()) return; // 続けて保存・読むの出力を書き換えない
+        if (!blob) { devOut(['縮められませんでした（toBlob が空）']); return; }
+        devOut([
+          '写真（B-11。送っていません）',
+          '元: ' + (file.type || '種類なし') + '・' + file.size + ' バイト・' + img.naturalWidth + '×' + img.naturalHeight,
+          '縮めた: image/jpeg（品質 ' + PHOTO_QUALITY + '）・' + blob.size + ' バイト・' + fit.w + '×' + fit.h + (fit.scaled ? '' : '（縮めずそのまま）'),
+          '上限 ' + PHOTO_LIMIT + ' バイトの' + (blob.size <= PHOTO_LIMIT ? '内' : '外'),
+          'かかった時間 ' + ms + ' ms',
+        ]);
+        var prev = $('dev-photo-preview');
+        if (prev) { if (prev.src && prev.src.indexOf('blob:') === 0) URL.revokeObjectURL(prev.src); prev.src = URL.createObjectURL(blob); prev.hidden = false; }
+      }, 'image/jpeg', PHOTO_QUALITY);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); if (mine()) devOut(['写真を読めませんでした（' + (file.type || '種類なし') + '）']); };
+    img.src = url;
+  }
   function devStale(epoch, timeMs, label) {
     if (!devReady()) return;
     var opId;
@@ -660,8 +909,14 @@
     $('reason').addEventListener('input', function (e) { var dr = state.roll && draftOf(state.roll.rollId); if (dr && !editLocked()) dr.reason = e.target.value; $('save').disabled = !L.canSave(saveState()); });
     var devButtons = document.querySelectorAll('button[data-dev]');
     for (var j = 0; j < devButtons.length; j++) {
-      devButtons[j].addEventListener('click', function (e) { var f = DEV[e.currentTarget.getAttribute('data-dev')]; if (f) f(); });
+      devButtons[j].addEventListener('click', function (e) {
+        var f = DEV[e.currentTarget.getAttribute('data-dev')];
+        if (!f) return;
+        if (devRunning()) { devOut(['ほかの道具が動いています。終わるまで待ってください']); return; } // 続けて保存・読むの間は、ほかの印を送らない
+        f();
+      });
     }
+    if (dev && $('dev-photo')) $('dev-photo').addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; devPhoto(f); e.target.value = ''; }); // 同じ写真を続けて選べるように空に戻す
     // 結果の分からない保存（別の本人に残したものを含む）があるまま閉じようとしたら止める（AC-U-Q-12）
     window.addEventListener('beforeunload', function (e) { if (state.pending || state.aside.length > 0) { e.preventDefault(); e.returnValue = ''; } });
     msg('');

@@ -108,6 +108,13 @@
     <button type="button" data-dev="unresolved">確認の一覧を送る（T-27）</button>
     <button type="button" data-dev="tamper">署名を 1 文字変えたトークンで送る（T-65）</button>
     <button type="button" data-dev="first">最初のトークンで送る（T-65・T-66）</button>
+    <h3>測り（C4）</h3>
+    <button type="button" data-dev="timings">計時を写す（C4）</button>
+    <button type="button" data-dev="reads10">続けて読む 10 回（T-32）</button>
+    <button type="button" data-dev="series10">続けて保存 10 回（T-32）</button>
+    <button type="button" data-dev="series30">続けて保存 30 回（T-67）</button>
+    <label>写真を選んで縮める（B-11。送らない） <input type="file" id="dev-photo" accept="image/*"></label>
+    <img id="dev-photo-preview" alt="縮めた写真の見本" hidden style="max-width:100%">
     <pre id="dev-out"></pre>
   </section>
 

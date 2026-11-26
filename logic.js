@@ -22,7 +22,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s1c-11';
+  var UI_VERSION = 'ui-s1c-21';
   var WAIT_MS = 20000; // 画面の待ちの上限（補遺 §6 の仮の値。AC-U-8）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -360,6 +360,56 @@
     return pending.sub === newSub ? 'queryFirst' : 'setAside';
   }
 
+  // ---- C4 の道具（開発用の印 ── 案 docs/plans/c4-tools-draft-20261124.md。画面のふるまいには使わない） ----
+
+  /** 計時の一覧の見出し（タブ区切り）。 */
+  var TIMING_HEADER = ['#', '時刻', '種類', '結果', '往復ms', '前からの間s', 'all', 'auth', 'open', 'lock', 'props', 'read_n', 'read_ms', 'write_n', 'write_ms', 'flush', 'other', '残差ms', 'シート別（回数/ms）'].join('	');
+  /**
+   * 計時の 1 行（タブ区切り）。e: { seq, at（Date）, kind, result, ms, gapMs（送る時点で、前の呼び出しが終わっていればその終わりからの間。無ければ null）,
+   *   overlap（送る時点で、まだ終わっていなかった呼び出しの数）, t（返事の t。無ければ null） }
+   * 前からの間の欄: 重なっていれば「重なり n」、最初の回は空。シート別の欄: 「main:Rolls=3/120 ms; …」（受け口の t.sheets）
+   * 残差 ＝ 往復 − t.all（t が無ければ空）。★ 残差は通信ではない（GAS の起動・転送・回線・端末の処理をまとめたもの）
+   */
+  function timingRow(e) {
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var at = e.at instanceof Date ? pad(e.at.getHours()) + ':' + pad(e.at.getMinutes()) + ':' + pad(e.at.getSeconds()) : '';
+    var t = e.t && typeof e.t === 'object' ? e.t : null;
+    var num = function (v) { return typeof v === 'number' && isFinite(v) ? String(Math.round(v)) : ''; };
+    var sub = function (o, k) { return o && typeof o === 'object' ? o[k] : undefined; };
+    var gap = typeof e.overlap === 'number' && e.overlap > 0 ? '重なり ' + e.overlap : typeof e.gapMs === 'number' && isFinite(e.gapMs) ? (e.gapMs / 1000).toFixed(1) : '';
+    var sheets = t && t.sheets && typeof t.sheets === 'object' ? Object.keys(t.sheets).sort().map(function (k) { var v = t.sheets[k] || {}; return k + '=' + num(v.n) + '/' + num(v.ms) + ' ms'; }).join('; ') : '';
+    var cols = [String(e.seq), at, String(e.kind), String(e.result), num(e.ms), gap];
+    if (t) {
+      cols = cols.concat([num(t.all), num(t.auth), num(t.open), num(t.lock), num(t.props), num(sub(t.read, 'n')), num(sub(t.read, 'ms')), num(sub(t.write, 'n')), num(sub(t.write, 'ms')), num(t.flush), num(t.other), num(typeof t.all === 'number' ? e.ms - t.all : undefined), sheets]);
+    } else {
+      cols = cols.concat(['', '', '', '', '', '', '', '', '', '', '', '', '']);
+    }
+    return cols.join('	');
+  }
+
+  /** 写真を縮める寸法（長辺を max に。もともと小さければそのまま）。w・h は正の整数。 */
+  function fitLongSide(w, h, max) {
+    if (!(w > 0 && h > 0 && max > 0)) return null;
+    var long = Math.max(w, h);
+    if (long <= max) return { w: w, h: h, scaled: false };
+    var k = max / long;
+    return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), scaled: true };
+  }
+
+  /**
+   * 続けて保存（T-67・T-32）の 1 回の保存の返事の扱い（再開の案 docs/plans/resume-s1c-20261124.md §3.3 の表）。
+   * 返す: { next: 'continue'（成功。返事の結果の更新番号で次へ）| 'reread'（BUSY: 錠の前の断りで何も記録されていない。読み直して次へ）|
+   *         'handoff'（それ以外のすべて: その場で止め、画面の保存の返事と同じ扱いに渡す）, result（成功のときの結果） }
+   * ★ 成功とするのは画面の保存の判定（saveOutcome）が成功のときだけ（結果の形が正しいとき）
+   */
+  function seriesDecision(transport, code, data) {
+    var d = data && typeof data === 'object' ? data : null;
+    if (saveOutcome(transport, code, d).outcome === 'success') return { next: 'continue', result: d.result };
+    if (transport === 'response' && code === 'BUSY') return { next: 'reread' };
+    return { next: 'handoff' };
+  }
+
+
   return {
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED,
@@ -367,5 +417,6 @@
     newOperationId: newOperationId, unitsText: unitsText, stepValue: stepValue, canStep: canStep, saveTypeFor: saveTypeFor, canSave: canSave, adjustText: adjustText, reasonOk: reasonOk, savePayload: savePayload, formShape: formShape, saveFollowUp: saveFollowUp,
     rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, opKindText: opKindText, opStatusText: opStatusText,
     tokenClaims: tokenClaims, resigninDecision: resigninDecision, validSaveResult: validSaveResult,
+    TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
   };
 });
