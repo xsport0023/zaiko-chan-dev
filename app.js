@@ -50,6 +50,7 @@
     pending: null,
     aside: [], // 別の本人がサインインしたときに残した前の本人の保存（{ sub, operationId } だけ）
     last: { code: '', v: '', operationId: '' },
+    rereadPrompt: null, // 結果の欄に出している読み直しを促す文の印 { rollId }（AC-U-W-14。読み直しが通ったら消す）
   };
 
   // ---- 小さな道具 ----
@@ -58,7 +59,7 @@
   function show(id, on) { $(id).hidden = !on; }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   function msg(s) { setText('msg', s); show('msg', !!s); }
-  function result(s) { setText('result', s); show('result', !!s); }
+  function result(s) { state.rereadPrompt = null; setText('result', s); show('result', !!s); } // 文を書き換えたら、読み直しを促す文の印も外す
   function textOf(v) { return v === null || v === undefined ? '' : String(v); }
   function randomBytes() { var b = new Uint8Array(16); window.crypto.getRandomValues(b); return b; }
   function draftOf(rollId) { return Object.prototype.hasOwnProperty.call(state.drafts, rollId) ? state.drafts[rollId] : null; }
@@ -186,10 +187,16 @@
   // 受け口が管理者の画面を拒んだ（いまの区切りの中で）: あとの一覧でも導線を出さない（C2-R17・R19）。戻すのは、受け口が管理者としてサインインを通したときだけ
   // 導線と管理者の一覧の表示にそろえて効かせる（C2-R20）: 一覧の中身はいつも消し、管理者の一覧を見ていれば閉じて拒否の文を出す
   // （受け口が期限切れで断ったあと、残していた管理者の一覧も閉じる ── 拒否は受け口の答え）
+  // 管理者の一覧の中身（項目と、T を読めないときの文）を消す
+  function clearAdmin() {
+    clear($('admin-list'));
+    setText('admin-unjudged', '');
+    show('admin-unjudged', false);
+  }
   function denyAdmin() {
     state.adminAllowed = false;
     show('to-admin', false);
-    clear($('admin-list'));
+    clearAdmin();
     if (state.view === 'admin') { showView('list'); msg(L.TEXT.forbidden); }
   }
   // 読み取りの失敗の扱い（文を出す。期限切れ・トークンの形の拒否ならサインインし直しを求める）
@@ -222,7 +229,8 @@
     state.fabricId = null; state.rollId = null; state.roll = null; state.rollEpoch = undefined;
     state.drafts = {};
     state.last = { code: '', v: '', operationId: '' };
-    ['fabric-list', 'roll-list', 'roll-fields', 'admin-list', 'steps'].forEach(function (id) { clear($(id)); });
+    ['fabric-list', 'roll-list', 'roll-fields', 'steps'].forEach(function (id) { clear($(id)); });
+    clearAdmin();
     ['fabric-title', 'fabric-summary', 'roll-title', 'who', 'dev-out', 'pending-text', 'adjusted'].forEach(function (id) { setText(id, ''); });
     $('reason').value = '';
     showView('signin');
@@ -272,7 +280,7 @@
       setText('who', state.user ? textOf(state.user.displayName) + '（' + (isAdmin ? '管理者' : '現場') + '）' : '');
       // 権限を受け取った時点で、その権限で見てはいけないものを消す（C2-R14）
       show('to-admin', isAdmin);
-      if (!isAdmin) clear($('admin-list'));
+      if (!isAdmin) clearAdmin();
       show('signin', false);
       msg('');
       // 前に残した、この本人の保存は、受け口がサインインを通したあとで戻す（操作 ID だけ。照会で結果を決める ── C2-R8）
@@ -360,12 +368,17 @@
   function openRoll(rollId) {
     if (!canAct() || (state.rollId !== rollId && !leaveRollOk())) return Promise.resolve(false);
     var staleSeqAtSend = devStaleSeq; // 道具の保存より前に送った読み取りでは、読み直しの印を外さない（C4V-R3）
+    var promptAtSend = state.rereadPrompt; // 読み直しを促す文を出したあとに送った読み取りだけが、その文を消す（AC-U-W-14）
     var toolRunningAtSend = devRunning();
     return navRead({ kind: 'getRoll', rollId: rollId }, function (r) {
       var d = dataOf(r) || {};
       state.rollId = rollId;
       state.roll = d.roll || null;
       state.rollEpoch = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined; // 世代は表示中のデータと組にして持つ
+      // 読み直しが OK で通った: 送る前から出ていた読み直しを促す文で、送った先がそのロールで、返事にそのロールの中身が
+      // 画面に出せる形でそろっているときだけ消す（AC-U-W-14・R2-3）。
+      // ★ ロールの分からない文（前の本人から戻した保存の照会など）は、読み直しでは消さない（次に結果の欄を書き換えるまで残る）
+      if (promptAtSend && state.rereadPrompt === promptAtSend && promptAtSend.rollId !== null && rollId === promptAtSend.rollId && L.rollDetailComplete(state.roll, promptAtSend.rollId)) result('');
       // 読み直せた（C4T-R13）: 道具が止まってから送った読み取りで、保存できるロールを読めたときだけ外す（C4V-R3）
       if (devStaleRoll === rollId && !toolRunningAtSend && !devRunning() && staleSeqAtSend === devStaleSeq && L.rollEditable(state.roll, state.rollEpoch)) devStaleRoll = null;
       if (state.roll && state.roll.fabricId) state.fabricId = state.roll.fabricId;
@@ -521,6 +534,7 @@
       state.drafts[p.rollId] = { adjusted: p.payload.remainingUnits, chosen: p.payload.saveType || null, reason: p.payload.reason || '', base: typeof p.base === 'number' ? p.base : null };
     }
     result(text); // 保存の結果は、読み込みの文とは別の欄に残す（AC-U-W-5・AC-U-Q-1）
+    if (L.promptsReread(text)) state.rereadPrompt = { rollId: p.rollId || null }; // 読み直しが通ったら消す（AC-U-W-14）
     if (f.signin) needSignin(o.text); else msg('');
     if (f.reload && p.rollId) {
       var shown = !!state.roll && state.roll.rollId === p.rollId;
@@ -555,16 +569,22 @@
     if (!canAct() || !leaveRollOk()) return Promise.resolve(false);
     return navRead({ kind: 'listUnresolved' }, function (r) {
       var list = $('admin-list');
-      clear(list);
+      clearAdmin();
       // 導線の許しが無ければ、受け口が成功を返しても開かない（C2-R20）。許しが無いのは、同じ区切りの中で拒否を受けたあと・現場として通ったとき
       //（開発用の印から開いた場合も）。開けるのは、受け口が管理者としてサインインを通したあと
       if (!state.adminAllowed) { msg(L.TEXT.forbidden); return false; }
-      var ops = (dataOf(r) && dataOf(r).operations) || [];
+      var data = dataOf(r);
+      var ops = (data && data.operations) || [];
+      // T を読めないと受け口が返したら、一覧の上に文を出す（真のときだけ ── AC-U-R-6 第8版）
+      var unjudged = !!data && data.needsActionUnjudged === true;
+      setText('admin-unjudged', unjudged ? L.TEXT.needsActionUnjudged : '');
+      show('admin-unjudged', unjudged);
       ops.forEach(function (op) {
         var li = document.createElement('li');
         var div = document.createElement('div');
         div.style.padding = '6px 10px';
-        div.textContent = L.opKindText(op.kind) + '　対象 ' + textOf(op.target) + '　' + L.opStatusText(op.status) + '　始めた時刻 ' + textOf(op.startedAt);
+        div.textContent = L.opKindText(op.kind) + '　対象 ' + textOf(op.target) + '　' + L.opStatusText(op.status) + '　始めた時刻 ' + textOf(op.startedAt) +
+          (op && op.needsAction === true ? '　' + L.TEXT.needsAction : ''); // 受け口が「要対応」の印を真で付けた項目だけ（AC-U-R-6 第8版）
         li.appendChild(div);
         list.appendChild(li);
       });

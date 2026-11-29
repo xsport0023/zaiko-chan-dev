@@ -13,7 +13,7 @@
  *  - 期限切れのサインインし直しと、結果の分からない保存が重なったときの判断（AC-U-S-4）。
  *  - 保存の返事・照会の答えのあと、結果の分からない保存を残すか・入力を空に戻すか・読み直すかの判断（saveFollowUp）。
  *    同じ操作 ID の送り直しが「受け付けられなかった」と返っても、最初の送信の結果は決まらないので、保存は消さずに照会できる形に戻す。
- *  ★ 画面の待ちの上限（20 秒 ── 仮の値）はここの WAIT_MS の 1 か所だけに置く（AC-U-8）。
+ *  ★ 画面の待ちの上限（30 秒 ── 補遺 §6。2026-11-28 に決め直した）はここの WAIT_MS の 1 か所だけに置く（AC-U-8）。
  */
 (function (root, factory) {
   var api = factory();
@@ -22,8 +22,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s1c-21';
-  var WAIT_MS = 20000; // 画面の待ちの上限（補遺 §6 の仮の値。AC-U-8）
+  var UI_VERSION = 'ui-s2b-2'; // 段 2 の中（M-5 の管理者の一覧の要対応）で上げた。M-2・M-3 は ui-s2b-1
+  var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   var OP_ID_PATTERN = /^(\d{1,9})-(\d{13})-([0-9A-HJKMNP-TV-Z]{16})$/; // 受け口 02_util.gs の ZC_OP_ID_PATTERN_ と同じ
@@ -49,6 +49,8 @@
     conflict: '記録が食い違っています（管理者が確かめます）',
     readFailed: '読めませんでした。もう一度押してください',
     forbidden: 'この画面は管理者だけです',
+    needsAction: '要対応', // 管理者の一覧で、受け口が needsAction を真で返した項目に添える（AC-U-R-6 第8版）
+    needsActionUnjudged: '設定 T を読めないので要対応を判定していません', // 受け口が needsActionUnjudged を真で返したとき（AC-U-R-6 第8版・AC-R-6）
     badRequest: '送った内容の形が正しくありません。画面を読み直してください',
     stale: '画面を読み直してください',
     unknown: '保存できたかどうか分かりません。「結果を確かめる」を押してください',
@@ -277,6 +279,50 @@
    *  reload: ロールを読み直すか（成功のとき ── AC-U-W-5）
    *  signin: サインインし直しを求めるか
    */
+  /**
+   * 読み直しを促す文か（AC-U-W-14 ── 段 2 の M-3・段 1 の P-1）: VERSION_CONFLICT の「他の人が先に直しました。読み直してください」と、
+   * STALE_OPERATION・照会の送り直さない答え（AC-U-W-7・AC-U-Q-4）の「画面を読み直してください」。
+   * ★ 形の断り（badRequest）の文も「画面を読み直してください」を含むが、基準の行に入れていないので消さない（文がちょうど同じものだけ）。
+   */
+  function promptsReread(text) {
+    return text === T.stale || text === SAVE_FAILED_TEXT.VERSION_CONFLICT;
+  }
+
+  /**
+   * ロール詳細の返事の中身が、画面に出せる形にそろっているか（AC-U-W-14 ── R2-3・R3-1・R4-1）。読み直しを促す文を消すのは、そのロールについて
+   * これが真のときだけ。ロール詳細の基準 AC-U-R-4 が出す・受け取ると決めた欄（生地名・ロール番号・入荷時長さ・残量・状態・更新番号）と、
+   * ID の一致・所属の生地の ID を、欄の種類ごとに同じ決まりで見る（受け口のロール詳細 ── 10_read.gs の rollView_ に生地名などを足したもの）。
+   *  - 出す欄（生地名・ロール番号・生地の ID）: 空白と見えない文字を除いて、読める文字（文字・数字・句読点・記号）が 1 つ以上残る文字、または有限の数
+   *    （持ち主が数字だけを手で入れたセルは数で返る）。項目が無い・null・空の文字・空白だけ・真偽・NaN・Infinity は、出せない
+   *  - ロールの ID: 送った先と同じ文字
+   *  - 入荷時長さ・更新番号: 有限の数（数の文字は認めない）
+   *  - 残量: 有限の数。「要確認」のロールだけ null が正しい返事
+   *  - 状態: 受け口が返す 5 つの値のどれか
+   * ★ 世代（epoch）は見ない（通常の状態でないときの読み取りは世代を付けない）。
+   */
+  var ROLL_STATUSES = ['in_use', 'unused', 'needs_review', 'delete_wait', 'retired'];
+  // 「読める文字」を、文字を一つずつ並べずに Unicode の分類で決める（V2-1）:
+  //  - 先に、通常は表示しない文字（Default_Ignorable_Code_Point ── ゼロ幅の空白・方向のマーク・BOM・ソフトハイフン・ハングルのフィラーなど）と、
+  //    点字の空白（U+2800）を除く
+  //  - 残りに、文字（L）・数字（N）・句読点（P）・記号（S）のどれかが 1 つでもあれば読める。空白（Z）・制御文字（Cc）・書式の文字（Cf）・
+  //    結合文字（M）・私用の文字（Co）だけの値は読めない
+  var NOT_SHOWN = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
+  var READABLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+  function shownValue(v) {
+    if (typeof v === 'string') return READABLE.test(v.replace(NOT_SHOWN, ''));
+    return typeof v === 'number' && isFinite(v);
+  }
+  function finiteNumber(v) { return typeof v === 'number' && isFinite(v); }
+  function rollDetailComplete(roll, rollId) {
+    if (!roll || typeof roll !== 'object') return false;
+    if (typeof roll.rollId !== 'string' || roll.rollId === '' || roll.rollId !== rollId) return false;
+    if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !shownValue(roll.fabricName)) return false;
+    if (ROLL_STATUSES.indexOf(roll.status) < 0) return false;
+    if (!finiteNumber(roll.initialUnits) || !finiteNumber(roll.version)) return false;
+    if (roll.remainingUnits === null) return roll.status === 'needs_review';
+    return finiteNumber(roll.remainingUnits);
+  }
+
   function saveFollowUp(o, resent) {
     var r = { keep: null, clearInput: false, reload: false, signin: o.next === 'signin' };
     if (o.outcome === 'success') { r.clearInput = true; r.reload = true; return r; }
@@ -411,6 +457,7 @@
 
 
   return {
+    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, shownValue: shownValue,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
