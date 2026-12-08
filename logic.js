@@ -22,7 +22,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2b-2'; // 段 2 の中（M-5 の管理者の一覧の要対応）で上げた。M-2・M-3 は ui-s2b-1
+  var UI_VERSION = 'ui-s2s-2'; // 計画 zc-2026-12-s2-speed: ui-s2s-1（開発用の道 L-7・底を測る道具）→ ui-s2s-2（S-2・S-3・S-5）。段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -38,6 +38,7 @@
 
   var T = {
     reauth: 'サインインし直してください',
+    cacheFailed: '新しい内容を読めませんでした', // 前に読んだ中身を残したまま出す印（AC-U-C-4）
     expired: 'ログインし直してください（入力中の値はそのままです）',
     account: 'このアカウントでは使えません（管理者に連絡してください）',
     unavailable: 'いま使えません。しばらくしてから開き直してください',
@@ -296,7 +297,7 @@
    *    （持ち主が数字だけを手で入れたセルは数で返る）。項目が無い・null・空の文字・空白だけ・真偽・NaN・Infinity は、出せない
    *  - ロールの ID: 送った先と同じ文字
    *  - 入荷時長さ・更新番号: 有限の数（数の文字は認めない）
-   *  - 残量: 有限の数。「要確認」のロールだけ null が正しい返事
+   *  - 残量: 有限の数。「要確認」のロールは null だけが正しい返事（数との組は形の違う返事 ── tg-s2s-speed 第4巡の前）
    *  - 状態: 受け口が返す 5 つの値のどれか
    * ★ 世代（epoch）は見ない（通常の状態でないときの読み取りは世代を付けない）。
    */
@@ -319,7 +320,8 @@
     if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !shownValue(roll.fabricName)) return false;
     if (ROLL_STATUSES.indexOf(roll.status) < 0) return false;
     if (!finiteNumber(roll.initialUnits) || !finiteNumber(roll.version)) return false;
-    if (roll.remainingUnits === null) return roll.status === 'needs_review';
+    // 要確認のロールは数を出さない（受け口は null を返す）。数との組は形の違う返事（生地詳細の行と同じ ── tg-s2s-speed 第4巡の前）
+    if (roll.status === 'needs_review') return roll.remainingUnits === null;
     return finiteNumber(roll.remainingUnits);
   }
 
@@ -335,6 +337,47 @@
     // 送り直しが受け付けられなかったと決まっても、最初の送信の結果は決まらない。保存を消さず、照会できる形に戻す（AC-U-S-4）
     if (o.outcome === 'notAccepted' && resent === true) { r.keep = 'unknown'; return r; }
     return r; // failed・最初の送信の notAccepted・mismatch・unverifiable: 保存を消す（調整値とコメントは残す）
+  }
+
+  /**
+   * 前に読んだ中身と差し替えてよい、画面に出せる形の返事か（S-5 ── 第1巡 R1-5・第2巡 R2-2）。欠けていれば読めなかったときと同じに扱う
+   * （前の中身と変えられない状態を保つ。サインインの返事の一覧も使わない）。
+   *  - 生地の集計（一覧の 1 行・生地詳細の上 ── AC-U-R-1）: ID・生地名・記号（台帳の必須の列）。確認中（checking が真）なら conflict が真偽。
+   *    通常（checking が偽）なら総残量が有限の数・本数が 0 以上の整数。確認中の数は出さないので見ない（受け口は null を返す）
+   *  - 生地詳細のロールの行（AC-U-R-3）: ID・ロール番号・状態（受け口の 5 つの値）・残量（有限の数。「要確認」の行は null だけが正しい）
+   *  - ロール詳細は rollDetailComplete
+   */
+  function fabricSummaryComplete(f) {
+    if (!f || typeof f !== 'object') return false;
+    if (typeof f.fabricId !== 'string' || f.fabricId === '' || !shownValue(f.fabricName) || !shownValue(f.fabricCode)) return false;
+    if (f.checking === true) return typeof f.conflict === 'boolean';
+    if (f.checking !== false) return false;
+    return finiteNumber(f.totalUnits) && finiteNumber(f.count) && f.count >= 0 && Math.floor(f.count) === f.count;
+  }
+  function fabricRollRowComplete(r) {
+    if (!r || typeof r !== 'object') return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !shownValue(r.rollLabel)) return false;
+    if (ROLL_STATUSES.indexOf(r.status) < 0) return false;
+    // 要確認の行は数を出さない（AC-U-R-3）。受け口は null を返す。数との組は形の違う返事（第3巡 R3-2）
+    if (r.status === 'needs_review') return r.remainingUnits === null;
+    return finiteNumber(r.remainingUnits);
+  }
+  function listDataComplete(d) {
+    return !!d && Array.isArray(d.fabrics) && d.fabrics.every(fabricSummaryComplete);
+  }
+  function fabricDataComplete(d, fabricId) {
+    return !!d && !!d.fabric && d.fabric.fabricId === fabricId && fabricSummaryComplete(d.fabric) && Array.isArray(d.rolls) && d.rolls.every(fabricRollRowComplete);
+  }
+
+  /**
+   * 前に読んだ中身の印（S-5 ── AC-U-C-2・AC-U-C-4）。atMs: その中身を受け取った端末の時刻。failed: 新しく読めなかった。
+   * 時刻は端末の時計の時・分（HH:MM。24 時間）。
+   */
+  function cacheNoteText(atMs, failed) {
+    if (failed) return T.cacheFailed;
+    var d = new Date(atMs);
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return '前に読んだ内容です（' + two(d.getHours()) + ':' + two(d.getMinutes()) + '）。新しい内容を読んでいます';
   }
 
   /**
@@ -455,9 +498,51 @@
     return { next: 'handoff' };
   }
 
+  // ---- 試験の結果を受け取る道 L-7（開発用の印 ── 計画 zc-2026-12-s2-speed の V0 §4.2。画面のふるまいには使わない） ----
+
+  /** 1 回に送る行の上限（受け口の devRecordTimings の上限と同じ）。 */
+  var SINK_LIMIT = 50;
+  var SINK_CHARS = 20000; // 受け口が受け取る本文の字数の上限（94_verify_results.gs と同じ）
+  /**
+   * まだ送っていない行から、1 回に送る組を選ぶ（第1巡 R1-1・R1-3）: 先頭の行と同じ本人・同じ端末の札の行を、並びの順に、
+   * 50 行まで・本文の字数（lengthOf(組) で測る）が 20,000 字以下になるまで取る。1 行でも上限を超えるなら null。
+   */
+  function sinkChunk(rows, lengthOf) {
+    if (!rows.length) return null;
+    var a = rows[0].actorId || '';
+    var d = rows[0].device || '';
+    var same = rows.filter(function (e) { return (e.actorId || '') === a && (e.device || '') === d; }).slice(0, SINK_LIMIT);
+    var n = same.length;
+    while (n > 0 && lengthOf(same.slice(0, n)) > SINK_CHARS) n--;
+    return n > 0 ? same.slice(0, n) : null;
+  }
+  /**
+   * 計時の 1 回を、結果の置き場の 1 行の形にする（受け口の 94_verify_results.gs の列。メールは入れない）。
+   * e: 計時の一覧の 1 回（timingRow と同じ形に、v（受け口の版）と label（道具の名前）を足したもの）
+   * 数は丸めた ms（無ければ null）。シート別の内訳は JSON の文字（2,000 字を超えるなら null）。
+   */
+  function sinkRow(e) {
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var num = function (v) { return typeof v === 'number' && isFinite(v) ? Math.round(v) : null; };
+    var cnt = function (v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.round(v) : null; };
+    var str = function (v, max) { return typeof v === 'string' && v.length <= max ? v : (typeof v === 'string' ? v.slice(0, max) : null); };
+    var t = e.t && typeof e.t === 'object' ? e.t : null;
+    var sub = function (o, k) { return o && typeof o === 'object' ? o[k] : undefined; };
+    var sheets = null;
+    if (t && t.sheets && typeof t.sheets === 'object') { try { sheets = JSON.stringify(t.sheets); } catch (x) { sheets = null; } if (sheets !== null && sheets.length > 2000) sheets = null; }
+    return {
+      seq: cnt(e.seq), at: e.at instanceof Date ? pad(e.at.getHours()) + ':' + pad(e.at.getMinutes()) + ':' + pad(e.at.getSeconds()) : null,
+      kind: str(String(e.kind), 32), result: str(String(e.result), 40), ms: num(e.ms), gap_ms: num(e.gapMs), overlap: cnt(e.overlap),
+      ui: UI_VERSION, v: str(e.v, 32),
+      t_all: t ? num(t.all) : null, t_auth: t ? num(t.auth) : null, t_open: t ? num(t.open) : null, t_lock: t ? num(t.lock) : null, t_props: t ? num(t.props) : null,
+      t_read_n: t ? cnt(sub(t.read, 'n')) : null, t_read_ms: t ? num(sub(t.read, 'ms')) : null, t_write_n: t ? cnt(sub(t.write, 'n')) : null, t_write_ms: t ? num(sub(t.write, 'ms')) : null,
+      t_flush: t ? num(t.flush) : null, t_other: t ? num(t.other) : null, t_sheets: sheets, label: str(e.label || '', 120),
+    };
+  }
+
 
   return {
-    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, shownValue: shownValue,
+    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
@@ -465,5 +550,6 @@
     rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, opKindText: opKindText, opStatusText: opStatusText,
     tokenClaims: tokenClaims, resigninDecision: resigninDecision, validSaveResult: validSaveResult,
     TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
+    SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
   };
 });

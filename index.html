@@ -42,6 +42,7 @@
   </header>
 
   <div id="msg" class="msg" role="status" aria-live="polite"></div>
+  <div id="cache-note" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="pending-bar" class="msg" hidden>
     <p id="pending-text"></p>
@@ -114,6 +115,11 @@
     <button type="button" data-dev="reads10">続けて読む 10 回（T-32）</button>
     <button type="button" data-dev="series10">続けて保存 10 回（T-32）</button>
     <button type="button" data-dev="series30">続けて保存 30 回（T-67）</button>
+    <h3>測り（速さの最短 ── 結果は受け口へ送る）</h3>
+    <label>この端末の札 <select id="dev-device"><option value="">なし</option><option value="甲">甲</option><option value="乙">乙</option><option value="丙">丙</option><option value="丁">丁</option><option value="戊">戊</option></select></label>
+    <button type="button" data-dev="ping10">底を測る 10 回</button>
+    <button type="button" data-dev="signin10">続けてサインイン 10 回</button>
+    <button type="button" data-dev="send">結果を送る</button>
     <label>写真を選んで縮める（B-11。送らない） <input type="file" id="dev-photo" accept="image/*"></label>
     <img id="dev-photo-preview" alt="縮めた写真の見本" hidden style="max-width:100%">
     <pre id="dev-out"></pre>
