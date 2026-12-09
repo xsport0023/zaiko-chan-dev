@@ -13,6 +13,8 @@
  *  - 期限切れのサインインし直しと、結果の分からない保存が重なったときの判断（AC-U-S-4）。
  *  - 保存の返事・照会の答えのあと、結果の分からない保存を残すか・入力を空に戻すか・読み直すかの判断（saveFollowUp）。
  *    同じ操作 ID の送り直しが「受け付けられなかった」と返っても、最初の送信の結果は決まらないので、保存は消さずに照会できる形に戻す。
+ *  - 入荷登録（計画 zc-2026-12-s2c1）: 返事の表（残量の保存と同じ分け方で、成功の形・失敗の符号と文だけを替える）・本数と長さの＋／−・標準からの式・
+ *    ±10% の確かめ・入力の確かめ・本文・確かめの画面の行・続けて登録の入力。
  *  ★ 画面の待ちの上限（30 秒 ── 補遺 §6。2026-11-28 に決め直した）はここの WAIT_MS の 1 か所だけに置く（AC-U-8）。
  */
 (function (root, factory) {
@@ -22,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2s-2'; // 計画 zc-2026-12-s2-speed: ui-s2s-1（開発用の道 L-7・底を測る道具）→ ui-s2s-2（S-2・S-3・S-5）。段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s2c-1'; // 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -34,6 +36,8 @@
   var VERIFIER = ['VERIFIER_UNAVAILABLE', 'VERIFIER_MISCONFIGURED'];
   // 保存で「失敗と決まった」符号（受け口が failed の行を書いた・または同じ ID の記録の再生）。AC-U-W-6
   var SAVE_FAILED = ['VERSION_CONFLICT', 'NOT_FOUND', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'OUT_OF_RANGE', 'BAD_KIND', 'NO_CHANGE', 'DATA_CONFLICT', 'FORBIDDEN_ROLE', 'STOPPED_NO_EFFECT'];
+  // 入荷登録で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_.register_rolls と、持ち主が片づけた STOPPED_NO_EFFECT ── 補遺 §2.1 の 2 行目）
+  var REGISTER_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'FABRIC_INACTIVE', 'DATA_CONFLICT', 'OUT_OF_RANGE', 'BAD_DATE', 'TOO_LONG', 'ID_RETRY_EXHAUSTED', 'SEQ_EXHAUSTED', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
   // ★ FORBIDDEN_ROLE（保存の業務の確かめ ── 08_w1.gs）と STOPPED_NO_EFFECT（持ち主が「途中で止まり、何もしなかった」と片づけた操作の再送 ── README）は、基準の AC-U-W-6 の列に無いが、受け口が failed の行の結果として返すので同じ扱いにした
 
   var T = {
@@ -63,6 +67,23 @@
     queryFailed: '確かめられませんでした。もう一度「結果を確かめる」を押してください',
     queryMaintenance: '保守中です。保守が終わってから「結果を確かめる」を押してください（送り直しはしません）',
     saved: '保存しました',
+    registered: '登録しました',
+    registerUnknown: '登録できたかどうか分かりません。「結果を確かめる」を押してください',
+    registerNotReceivedNoBody: '届いていません。もう一度、入力して登録してください', // 補遺 §2.3 の 3
+  };
+  // 入荷登録の失敗と決まった理由（AC-U-I-7 ── 補遺 §2.1。理由を出し、入力を残す）
+  var REGISTER_FAILED_TEXT = {
+    FORBIDDEN_ROLE: 'この操作は許されていません',
+    NOT_FOUND: 'この生地は見つかりません',
+    FABRIC_INACTIVE: 'この生地は使われていないため、登録できません',
+    DATA_CONFLICT: '記録が食い違っています（管理者が確かめます）',
+    OUT_OF_RANGE: '本数か長さが範囲の外です',
+    BAD_DATE: '入荷日が正しくありません（今日より後の日は選べません）',
+    TOO_LONG: '仕入先・案件番号・備考のどれかが長すぎます',
+    ID_RETRY_EXHAUSTED: '番号を振れませんでした。もう一度押してください',
+    SEQ_EXHAUSTED: 'この生地のロール番号を使い切りました（管理者に連絡してください）',
+    TOO_LARGE: '一度に登録する量が多すぎます。本数を減らしてください',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
   };
   var SAVE_FAILED_TEXT = {
     VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
@@ -82,6 +103,27 @@
   /** 受け口の残量の保存の結果の形か（08_w1.gs: { code: 'OK', rollId, version, remainingUnits, historyId, saveType }） */
   function validSaveResult(r) {
     return !!r && typeof r === 'object' && r.code === 'OK' && typeof r.rollId === 'string' && r.rollId !== '' && nonNegInt(r.version) && nonNegInt(r.remainingUnits);
+  }
+  /**
+   * 受け口の入荷登録の結果の形か（14_intake.gs: { code: 'OK', fabricId, rolls: [{ rollId, rollLabel }…], fabricVersion, historyIds }。
+   * 数が 1 以上で、作った組と履歴の ID の数がそろう ── 補遺 §2.1 の 1 行目）
+   */
+  /**
+   * 入荷登録の結果の形（補遺 §2.1 の 1 行目）。expect: 送った操作の { fabricId, count }（分からない欄は null ── 本人が替わって戻した操作など）。
+   * 生地と本数が送った操作と同じで、ロール ID・番号・履歴 ID がそれぞれ重ならないときだけ成功の形（Codex tg-s2c-intake-ui 第1巡 R1-3）。
+   */
+  function validRegisterResult(r, expect) {
+    if (!r || typeof r !== 'object' || r.code !== 'OK') return false;
+    if (typeof r.fabricId !== 'string' || r.fabricId === '' || !nonNegInt(r.fabricVersion)) return false;
+    if (!Array.isArray(r.rolls) || r.rolls.length < 1 || !Array.isArray(r.historyIds) || r.historyIds.length !== r.rolls.length) return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.fabricId === 'string' && r.fabricId !== e.fabricId) return false;
+    if (typeof e.count === 'number' && r.rolls.length !== e.count) return false;
+    var ok = r.rolls.every(function (x) { return !!x && typeof x.rollId === 'string' && x.rollId !== '' && typeof x.rollLabel === 'string' && x.rollLabel !== ''; }) &&
+      r.historyIds.every(function (h) { return typeof h === 'string' && h !== ''; });
+    if (!ok) return false;
+    var distinct = function (list) { var seen = {}; return list.every(function (v) { var k = 'k:' + v; if (own(seen, k)) return false; seen[k] = true; return true; }); };
+    return distinct(r.rolls.map(function (x) { return x.rollId; })) && distinct(r.rolls.map(function (x) { return x.rollLabel; })) && distinct(r.historyIds);
   }
   /** 確かめられないときの文（AC-U-Q-5 第3版）: 受け口が adminNotified を真で返したときだけ「知らせました」。 */
   function unverifiableText(data) {
@@ -149,14 +191,23 @@
    *        query（同じ操作 ID で照会する）・signin（サインインし直す）・none（送り直さない）
    * data: 返事の data（UNVERIFIABLE の adminNotified を見るためだけに使う。無ければ null）
    */
-  function saveOutcome(transport, code, data) {
-    if (transport !== 'response') return { outcome: 'unknown', text: T.unknown, next: 'query' };
+  // 書き込みの種類ごとの表（残量の保存 save・入荷登録 register ── 補遺 §2.1: 分け方は同じで、成功の形・失敗の符号と文・文だけが違う）
+  var WRITE_KINDS = {
+    save: { valid: validSaveResult, failed: SAVE_FAILED, failedText: SAVE_FAILED_TEXT, ok: T.saved, unknown: T.unknown, failedDefault: '保存できませんでした' },
+    register: { valid: validRegisterResult, failed: REGISTER_FAILED, failedText: REGISTER_FAILED_TEXT, ok: T.registered, unknown: T.registerUnknown, failedDefault: '登録できませんでした' },
+  };
+  function writeKind(kind) { return kind === 'register' ? WRITE_KINDS.register : WRITE_KINDS.save; }
+
+  function saveOutcome(transport, code, data, kind, expect) {
+    var K = writeKind(kind);
+    if (transport !== 'response') return { outcome: 'unknown', text: K.unknown, next: 'query' };
     if (code === 'OK') {
-      // 成功と出すのは、結果の欄が受け口の保存の結果の形のときだけ（欠けていれば結果が分からないとして照会へ ── Codex 第2巡 C2-R12）
-      if (!validSaveResult(data && data.result)) return { outcome: 'unknown', text: T.unknown, next: 'query' };
-      return { outcome: 'success', text: T.saved, next: 'reload' };
+      // 成功と出すのは、結果の欄が受け口の結果の形のときだけ（欠けていれば結果が分からないとして照会へ ── Codex 第2巡 C2-R12・補遺 §2.1）。
+      // expect: 送った操作の中身（入荷登録の生地と本数）。食い違えば成功と出さず照会へ
+      if (!K.valid(data && data.result, expect)) return { outcome: 'unknown', text: K.unknown, next: 'query' };
+      return { outcome: 'success', text: K.ok, next: 'reload' };
     }
-    if (has(SAVE_FAILED, code)) return { outcome: 'failed', text: SAVE_FAILED_TEXT[code], next: 'newId' };
+    if (has(K.failed, code)) return { outcome: 'failed', text: K.failedText[code], next: 'newId' };
     if (code === 'OPERATION_MISMATCH') return { outcome: 'mismatch', text: T.mismatch, next: 'none' };
     if (code === 'UNVERIFIABLE') return { outcome: 'unverifiable', text: unverifiableText(data), next: 'none' };
     if (code === 'BUSY') return { outcome: 'notAccepted', text: T.busy, next: 'resendSame' }; // 錠の前の拒否（2026-11-23 ユーザー「推奨のとおり」）
@@ -167,24 +218,27 @@
     var a = authKind(code);
     if (a) return { outcome: 'notAccepted', text: a.text, next: a.kind === 'expired' || a.kind === 'reauth' ? 'signin' : 'none' };
     // CHECKING・STORE_UNAVAILABLE・MISCONFIGURED・知らない符号: 成功とも失敗とも出さず照会へ（AC-U-W-8・AC-U-W-9）
-    return { outcome: 'unknown', text: T.unknown, next: 'query' };
+    return { outcome: 'unknown', text: K.unknown, next: 'query' };
   }
+  /** 入荷登録（registerRolls）の返事（AC-U-I-7 ── 補遺 §2.2。saveOutcome の表を入荷登録の形・符号で当てる）。 */
+  function registerOutcome(transport, code, data, expect) { return saveOutcome(transport, code, data, 'register', expect); }
 
   /**
    * 照会（query）の返事（§5 の AC-U-Q-1〜Q-10）。data は返事の data（無ければ null）。
    * 返す: { outcome, text, next }（next は saveOutcome と同じ語。queryAgain は「同じ操作 ID で照会をくり返せる」）
    */
-  function queryOutcome(transport, code, data) {
+  function queryOutcome(transport, code, data, kind, expect) {
+    var K = writeKind(kind); // 照会した操作の種類（save・register）。成功の形と失敗の文だけが変わる
     if (transport !== 'response') return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' };
     var d = data && typeof data === 'object' ? data : {};
     if (code === 'DONE') {
-      if (!validSaveResult(d.result)) return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 結果を読めない答えでは照会を閉じない（C2-R12）
-      return { outcome: 'success', text: T.saved, next: 'reload' };
+      if (!K.valid(d.result, expect)) return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 結果を読めない・送った中身と食い違う答えでは照会を閉じない（C2-R12）
+      return { outcome: 'success', text: K.ok, next: 'reload' };
     }
     if (code === 'FAILED') {
       var rc = d.result && typeof d.result.code === 'string' ? d.result.code : '';
       if (rc === '') return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 理由を読めない答えでは照会を閉じない
-      return { outcome: 'failed', text: own(SAVE_FAILED_TEXT, rc) ? SAVE_FAILED_TEXT[rc] : '保存できませんでした', next: 'newId' };
+      return { outcome: 'failed', text: own(K.failedText, rc) ? K.failedText[rc] : K.failedDefault, next: 'newId' };
     }
     if (code === 'NOT_RECEIVED') {
       if (d.resendable === true) return { outcome: 'notReceived', text: T.notReceived, next: 'resendSame' };
@@ -395,6 +449,119 @@
     return true;
   }
 
+  // ---- 入荷登録（AC-U-I-2〜AC-U-I-6 ── 計画 zc-2026-12-s2c1） ----
+  // ★ 上限は受け口の Settings の既定（01_config.gs の SETTING_DEFAULTS）と同じ値を、画面ではここの 1 か所に置く（AC-U-I-2）。設定を変えたら、ここも変える
+  var INTAKE = { MAX_COUNT: 10, MAX_LENGTH_UNITS: 2000, MAX_TEXT: 100, MAX_NOTE: 500, TOLERANCE: 0.1 };
+  var DATE_FORM = /^\d{4}-\d{2}-\d{2}$/;
+
+  /** 本数を＋／−で変えた次の値（1〜上限の外へは進めない）。 */
+  function countStep(count, delta) {
+    var n = count + delta;
+    if (n < 1) n = 1;
+    if (n > INTAKE.MAX_COUNT) n = INTAKE.MAX_COUNT;
+    return n;
+  }
+  /** 1 本の長さを＋／−で変えた次の値（0.1 m〜上限の外へは進めない。標準の無い生地の最初の値 0.0 m からは＋だけ進める）。 */
+  function lengthStep(value, delta) {
+    var n = value + delta;
+    if (n < 1) n = value < 1 ? value : 1;
+    if (n > INTAKE.MAX_LENGTH_UNITS) n = INTAKE.MAX_LENGTH_UNITS;
+    return n;
+  }
+  /** 1 本の長さが送れる範囲（1〜上限の整数 ── AC-U-I-3）か。 */
+  function lengthOk(v) { return nonNegInt(v) && v >= 1 && v <= INTAKE.MAX_LENGTH_UNITS; }
+  /** 標準の長さ（1 以上の整数）か、無ければ null。 */
+  function stdOf(fabric) {
+    var s = fabric && fabric.standardLengthUnits;
+    return nonNegInt(s) && s >= 1 ? s : null;
+  }
+  /**
+   * 本数を変えたときの長さの並び（AC-U-I-3）: 減らすときは後ろを除く。足すときの既定は、標準の長さの有る生地は標準、
+   * 無い生地は前の 1 本と同じ長さ（1 本目は 0.0 m ── 基準 §6 の問い 3 の答え）。
+   */
+  function lengthsForCount(lengths, count, std) {
+    var out = lengths.slice(0, count);
+    while (out.length < count) out.push(std !== null ? std : (out.length > 0 ? out[out.length - 1] : 0));
+    return out;
+  }
+  /** ① 標準からの増減の式（例「標準 50.0 m ＋ 1.5 m ＝ 51.5 m」。同じなら「標準のまま（50.0 m）」）。標準が無ければ空（AC-U-I-4）。 */
+  function intakeLengthText(std, len) {
+    if (std === null) return '';
+    if (len === std) return '標準のまま（' + unitsText(std) + '）';
+    return '標準 ' + unitsText(std) + (len < std ? ' − ' : ' ＋ ') + unitsText(Math.abs(len - std)) + ' ＝ ' + unitsText(len);
+  }
+  /** ② 進むボタンの文（動かしていなければ「標準のまま（50.0 m）で次へ」）。last: 最後の 1 本か（「登録へ」── 押すと確かめの画面 AC-U-I-6 へ。送るのはそこのボタン）。 */
+  function intakeNextLabel(std, len, last) {
+    var go = last ? '登録へ' : '次へ';
+    if (std !== null && len === std) return '標準のまま（' + unitsText(std) + '）で' + go;
+    return go;
+  }
+  /** ③ 標準から ±10% を外れたか（標準の無い生地は外れない）。 */
+  function outOfTolerance(std, len) {
+    if (std === null) return false;
+    return Math.abs(len - std) > std * INTAKE.TOLERANCE;
+  }
+  /** 端末の時計の今日（YYYY-MM-DD）。入荷日の既定と、選べる日の上限（AC-U-I-5）。 */
+  function todayText(nowMs) {
+    var d = new Date(nowMs);
+    var two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+  /** 暦にある日の YYYY-MM-DD か。 */
+  function calendarDate(s) {
+    if (typeof s !== 'string' || !DATE_FORM.test(s)) return false;
+    var y = Number(s.slice(0, 4)); var m = Number(s.slice(5, 7)); var d = Number(s.slice(8, 10));
+    if (y < 1) return false; // 受け口と同じ（年 1〜9999 ── 02_util.gs の dateText_）
+    var t = new Date(0);
+    t.setUTCFullYear(y, m - 1, d); // Date.UTC は年 0〜99 を 1900 年代に置き換えるので使わない（Codex 第1巡 R1-6）
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+  }
+  /**
+   * 入荷登録の入力の確かめ（登録を押せるか ── AC-U-I-2・AC-U-I-3・AC-U-I-5）。form: { count, lengths, receivedDate, supplier, projectNo, note }。today: YYYY-MM-DD。
+   * 返す: 空の配列（押せる）か、押せない理由の文の並び。
+   */
+  function intakeProblems(form, today) {
+    var out = [];
+    if (!form) return ['入力がありません'];
+    if (!nonNegInt(form.count) || form.count < 1 || form.count > INTAKE.MAX_COUNT) out.push('本数は 1〜' + INTAKE.MAX_COUNT + ' 本です');
+    if (!Array.isArray(form.lengths) || form.lengths.length !== form.count) out.push('長さの数が本数と合いません');
+    else form.lengths.forEach(function (x, i) { if (!nonNegInt(x) || x < 1 || x > INTAKE.MAX_LENGTH_UNITS) out.push((i + 1) + ' 本目の長さを合わせてください（0.1 m〜' + unitsText(INTAKE.MAX_LENGTH_UNITS) + '）'); });
+    if (form.receivedDate !== '' && (!calendarDate(form.receivedDate) || form.receivedDate > today)) out.push('入荷日は今日までの日です');
+    if (typeof form.supplier !== 'string' || form.supplier.length > INTAKE.MAX_TEXT) out.push('仕入先は ' + INTAKE.MAX_TEXT + ' 字までです');
+    if (typeof form.projectNo !== 'string' || form.projectNo.length > INTAKE.MAX_TEXT) out.push('案件番号は ' + INTAKE.MAX_TEXT + ' 字までです');
+    if (typeof form.note !== 'string' || form.note.length > INTAKE.MAX_NOTE) out.push('備考は ' + INTAKE.MAX_NOTE + ' 字までです');
+    return out;
+  }
+  /** 入荷登録の要求の本文（トークンは呼ぶ側が足す）。文字の欄は前後の空白を除く（受け口は文字の長さだけ見る）。 */
+  function registerPayload(operationId, fabricId, form) {
+    var t = function (v) { return typeof v === 'string' ? v.trim() : ''; };
+    return { kind: 'registerRolls', operationId: operationId, fabricId: fabricId, lengths: form.lengths.slice(), receivedDate: form.receivedDate, supplier: t(form.supplier), projectNo: t(form.projectNo), note: t(form.note) };
+  }
+  /** 登録の前の確かめの画面の行（AC-U-I-6）: 本数・1 本ずつの長さ・合計・付帯情報。std: 標準の長さ（無ければ null）。 */
+  function intakeConfirmLines(form, std) {
+    var total = form.lengths.reduce(function (a, b) { return a + b; }, 0);
+    var lines = ['本数: ' + form.count + ' 本'];
+    form.lengths.forEach(function (x, i) { lines.push((i + 1) + ' 本目: ' + unitsText(x) + (std !== null && x !== std ? '（標準 ' + unitsText(std) + '）' : '')); });
+    lines.push('合計: ' + unitsText(total));
+    lines.push('入荷日: ' + (form.receivedDate || '（なし）'));
+    lines.push('仕入先: ' + (form.supplier.trim() || '（なし）'));
+    lines.push('案件番号: ' + (form.projectNo.trim() || '（なし）'));
+    lines.push('備考: ' + (form.note.trim() || '（なし）'));
+    return lines;
+  }
+  /**
+   * 続けて登録（開発用の道具 ── C4 の物差し 2026-12-09.s2c1.1: 本数 1・3・5・8・10 を 3 回ずつ、いちばん長い入力で）の 1 回の本文の入力。
+   * 長さはどれも上限・文字の欄はどれも上限の字数（入荷日は今日）。
+   */
+  function longestIntakeForm(count, today) {
+    var lengths = [];
+    for (var i = 0; i < count; i++) lengths.push(INTAKE.MAX_LENGTH_UNITS);
+    var fill = function (n) { var s = ''; while (s.length < n) s += '試験の入力'; return s.slice(0, n); };
+    return { count: count, lengths: lengths, receivedDate: today, supplier: fill(INTAKE.MAX_TEXT), projectNo: fill(INTAKE.MAX_TEXT), note: fill(INTAKE.MAX_NOTE) };
+  }
+  var INTAKE_SERIES = [1, 3, 5, 8, 10]; // 物差しの本数（版 2026-12-09.s2c1.1）
+  var INTAKE_SERIES_REPEAT = 3;
+
   // ---- 表示の文 ----
   var ROLL_STATUS = { unused: '未使用', in_use: '使いかけ', delete_wait: '0 m（削除待ち）', retired: '廃棄済み', needs_review: '要確認' };
   function rollStatusText(status) { return Object.prototype.hasOwnProperty.call(ROLL_STATUS, status) ? ROLL_STATUS[status] : '不明'; }
@@ -408,7 +575,7 @@
     if (f.checking) return f.conflict ? T.conflict : '確認中';
     return '合計 ' + unitsText(f.totalUnits) + '・' + String(f.count) + ' 本';
   }
-  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加' };
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録' };
   var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
   function opKindText(k) { return Object.prototype.hasOwnProperty.call(OP_KIND, k) ? OP_KIND[k] : String(k); }
   function opStatusText(s) { return Object.prototype.hasOwnProperty.call(OP_STATUS, s) ? OP_STATUS[s] : String(s); }
@@ -491,9 +658,9 @@
    *         'handoff'（それ以外のすべて: その場で止め、画面の保存の返事と同じ扱いに渡す）, result（成功のときの結果） }
    * ★ 成功とするのは画面の保存の判定（saveOutcome）が成功のときだけ（結果の形が正しいとき）
    */
-  function seriesDecision(transport, code, data) {
+  function seriesDecision(transport, code, data, kind, expect) {
     var d = data && typeof data === 'object' ? data : null;
-    if (saveOutcome(transport, code, d).outcome === 'success') return { next: 'continue', result: d.result };
+    if (saveOutcome(transport, code, d, kind, expect).outcome === 'success') return { next: 'continue', result: d.result };
     if (transport === 'response' && code === 'BUSY') return { next: 'reread' };
     return { next: 'handoff' };
   }
@@ -544,7 +711,11 @@
   return {
     promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
-    REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED,
+    REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED, REGISTER_FAILED: REGISTER_FAILED, REGISTER_FAILED_TEXT: REGISTER_FAILED_TEXT,
+    validRegisterResult: validRegisterResult, registerOutcome: registerOutcome, lengthOk: lengthOk,
+    INTAKE: INTAKE, countStep: countStep, lengthStep: lengthStep, stdOf: stdOf, lengthsForCount: lengthsForCount, intakeLengthText: intakeLengthText, intakeNextLabel: intakeNextLabel,
+    outOfTolerance: outOfTolerance, todayText: todayText, calendarDate: calendarDate, intakeProblems: intakeProblems, registerPayload: registerPayload, intakeConfirmLines: intakeConfirmLines,
+    longestIntakeForm: longestIntakeForm, INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
     newOperationId: newOperationId, unitsText: unitsText, stepValue: stepValue, canStep: canStep, saveTypeFor: saveTypeFor, canSave: canSave, adjustText: adjustText, reasonOk: reasonOk, savePayload: savePayload, formShape: formShape, saveFollowUp: saveFollowUp,
     rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, opKindText: opKindText, opStatusText: opStatusText,
