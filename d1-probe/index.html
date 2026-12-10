@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zaiko-chan 試し: 自動のサインイン（開発用・本番ではない）</title>
+<!-- 計画 zc-2026-12-s2c2 の C0 ②（D-1）の試しのページ。アプリとは別。
+     受け口には何も送らない。トークンは画面にもどこにも残さない（届いたかと、どう届いたか select_by だけを見る）。 -->
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  body { font-family: sans-serif; margin: 16px; line-height: 1.6; }
+  #verdict { font-size: 28px; font-weight: bold; padding: 16px; border: 3px solid #888; margin: 12px 0; }
+  .auto { border-color: #2a7 !important; color: #185; }
+  .manual { border-color: #c80 !important; color: #a60; }
+  .none { border-color: #888; color: #444; }
+  #log { font-size: 14px; color: #333; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<p>開発用の試しのページ（本番ではない）── 前に使ったアカウントで、操作なしで入れるかを見ます。</p>
+<div id="verdict" class="none">待っています…</div>
+<div id="g-button"></div>
+<p id="log"></p>
+<script>
+(function () {
+  var CLIENT_ID = '319840659516-vldu5ilbhdkce1ddh12bl4c1gsblec44.apps.googleusercontent.com';
+  var t0 = Date.now();
+  var lines = [];
+  function log(s) { lines.push(((Date.now() - t0) / 1000).toFixed(1) + ' 秒: ' + s); document.getElementById('log').textContent = lines.join('\n'); }
+  function verdict(text, cls) { var v = document.getElementById('verdict'); v.textContent = text; v.className = cls; }
+  var prev = null; try { prev = localStorage.getItem('zc_d1_probe_last'); } catch (e) {}
+  log('この端末の前回の結果: ' + (prev || '（なし）'));
+  function onCredential(r) {
+    var by = (r && r.select_by) || '（不明）';
+    var auto = by === 'auto' || by === 'fedcm_auto';
+    // トークン r.credential は読まない・残さない
+    verdict(auto ? '自動で入った（操作なし）' : '操作して入った（' + by + '）', auto ? 'auto' : 'manual');
+    log('トークンが届いた。select_by = ' + by);
+    try { localStorage.setItem('zc_d1_probe_last', (auto ? '自動' : '操作') + '（' + by + '）' + new Date().toLocaleString('ja-JP')); } catch (e) {}
+  }
+  function start() {
+    if (!(window.google && google.accounts && google.accounts.id)) { setTimeout(start, 200); return; }
+    google.accounts.id.initialize({ client_id: CLIENT_ID, callback: onCredential, auto_select: true, cancel_on_tap_outside: false });
+    google.accounts.id.renderButton(document.getElementById('g-button'), { type: 'standard', size: 'large', text: 'signin_with' });
+    log('自動のサインインを試します（auto_select: true・prompt）');
+    google.accounts.id.prompt(function (n) {
+      try {
+        if (n.isNotDisplayed && n.isNotDisplayed()) log('表示されなかった: ' + n.getNotDisplayedReason());
+        if (n.isSkippedMoment && n.isSkippedMoment()) log('飛ばされた: ' + n.getSkippedReason());
+        if (n.isDismissedMoment && n.isDismissedMoment()) log('閉じた: ' + n.getDismissedReason());
+        if (n.isDisplayed && n.isDisplayed()) log('案内が表示された');
+      } catch (e) { log('知らせ: ' + (n.getMomentType ? n.getMomentType() : '?')); }
+    });
+    setTimeout(function () { if (document.getElementById('verdict').className === 'none') verdict('10 秒たっても自動では入らなかった', 'none'); }, 10000);
+  }
+  start();
+})();
+</script>
+</body>
+</html>
