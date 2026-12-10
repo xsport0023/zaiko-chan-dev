@@ -32,6 +32,10 @@
     pre { white-space: pre-wrap; word-break: break-all; background: #f6f6f6; padding: 6px; font-size: 0.85rem; }
     footer { margin-top: 24px; color: #555; font-size: 0.8rem; }
     .sending { font-weight: bold; margin-left: 4px; }
+    .pressed { opacity: 0.55; }
+    .notice { border-left: 4px solid #b00; padding: 6px 10px; background: #fdecec; }
+    input[type=range] { width: 100%; height: 44px; margin: 8px 0; }
+    ul.hist { list-style: none; padding: 0; margin: 6px 0; font-size: 0.9rem; } ul.hist li { border-bottom: 1px solid #ddd; padding: 4px 0; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -40,12 +44,16 @@
     <h1>在庫ちゃん</h1>
     <span id="env-label" class="env" hidden></span>
     <span id="who" class="muted"></span>
+    <button type="button" id="switch-account" hidden>別のアカウントに替える</button>
   </header>
 
   <div id="msg" class="msg" role="status" aria-live="polite"></div>
   <div id="cache-note" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result-rolls" hidden></div>
+  <div id="notice" class="notice" role="alert" hidden>
+    <ul id="notice-list" class="hist"></ul>
+  </div>
   <div id="pending-bar" class="msg" hidden>
     <p id="pending-text"></p>
     <button type="button" id="check">結果を確かめる</button>
@@ -72,6 +80,9 @@
     <p id="fabric-summary"></p>
     <button type="button" id="fabric-intake" hidden>入荷ロールを追加</button>
     <ul id="roll-list" class="rows"></ul>
+    <button type="button" id="fabric-history">履歴を見る</button>
+    <p id="fabric-history-note" class="muted" hidden></p>
+    <ul id="fabric-history-list" class="hist"></ul>
   </section>
 
   <section id="view-intake" hidden>
@@ -112,6 +123,7 @@
     <dl id="roll-fields"></dl>
     <div id="adjust" hidden>
       <p>保存する残量: <span id="unsaved" class="unsaved" hidden>未保存</span><br><span id="adjusted" class="value"></span></p>
+      <input type="range" id="gauge" min="0" step="1" aria-label="残量のゲージ">
       <div id="steps"></div>
       <div id="type-row" hidden>
         <p>減らす理由を選んでください:</p>
@@ -123,8 +135,12 @@
         <textarea id="reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea>
       </div>
       <button type="button" id="save">保存</button>
+      <p id="save-wait" class="muted" hidden></p>
     </div>
     <button type="button" id="roll-reload">読み直す</button>
+    <button type="button" id="roll-history">履歴を見る</button>
+    <p id="roll-history-note" class="muted" hidden></p>
+    <ul id="roll-history-list" class="hist"></ul>
   </section>
 
   <section id="view-admin" hidden>

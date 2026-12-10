@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2c-1'; // 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s2c2-1'; // 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -216,7 +216,8 @@
     if (code === 'HELD_FOR_REVIEW') return { outcome: 'notAccepted', text: T.held, next: 'none' };
     if (code === 'BAD_REQUEST') return { outcome: 'notAccepted', text: T.badRequest, next: 'none' }; // 本文の形の拒否（何も書かない ── 受け口の入口の順の 0）
     var a = authKind(code);
-    if (a) return { outcome: 'notAccepted', text: a.text, next: a.kind === 'expired' || a.kind === 'reauth' ? 'signin' : 'none' };
+    // 本人の拒否・期限切れ・トークンの形の拒否は、サインインし直して元の操作 ID で照会する（C0 ④ の表・AC-U-W-7 第11版）。auth: 本人の拒否なら自動で入り直さない
+    if (a) return { outcome: 'notAccepted', text: a.text, next: a.kind === 'unavailable' ? 'none' : 'signin', auth: a.kind };
     // CHECKING・STORE_UNAVAILABLE・MISCONFIGURED・知らない符号: 成功とも失敗とも出さず照会へ（AC-U-W-8・AC-U-W-9）
     return { outcome: 'unknown', text: K.unknown, next: 'query' };
   }
@@ -251,7 +252,7 @@
     if (code === 'MAINTENANCE') return { outcome: 'unknown', text: T.queryMaintenance, next: 'queryAgain' };
     if (code === 'OPERATION_MISMATCH') return { outcome: 'mismatch', text: T.mismatch, next: 'none' };
     var a = authKind(code);
-    if (a) return { outcome: 'unknown', text: a.text, next: a.kind === 'expired' || a.kind === 'reauth' ? 'signin' : 'queryAgain' };
+    if (a) return { outcome: 'unknown', text: a.text, next: a.kind === 'unavailable' ? 'queryAgain' : 'signin', auth: a.kind };
     return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // QUERY_FAILED・BUSY・知らない符号
   }
 
@@ -368,6 +369,11 @@
     return typeof v === 'number' && isFinite(v);
   }
   function finiteNumber(v) { return typeof v === 'number' && isFinite(v); }
+  /** ロールの返事が、送った先のロールだと分かり、画面で見分ける欄（ロール番号・生地名・生地の ID）を出せるか（AC-U-R-4・設計書 1.5-5 ── Codex tg-s2c2-ui-v2 第3巡 UI-V2-R3-1）。数の形は見ない（rollDetailComplete） */
+  function rollIdentified(roll, rollId) {
+    return !!roll && typeof roll === 'object' && typeof roll.rollId === 'string' && roll.rollId !== '' && roll.rollId === rollId
+      && shownValue(roll.rollLabel) && shownValue(roll.fabricId) && shownValue(roll.fabricName);
+  }
   function rollDetailComplete(roll, rollId) {
     if (!roll || typeof roll !== 'object') return false;
     if (typeof roll.rollId !== 'string' || roll.rollId === '' || roll.rollId !== rollId) return false;
@@ -427,11 +433,12 @@
    * 前に読んだ中身の印（S-5 ── AC-U-C-2・AC-U-C-4）。atMs: その中身を受け取った端末の時刻。failed: 新しく読めなかった。
    * 時刻は端末の時計の時・分（HH:MM。24 時間）。
    */
-  function cacheNoteText(atMs, failed) {
+  function cacheNoteText(atMs, failed, afterSave) {
     if (failed) return T.cacheFailed;
     var d = new Date(atMs);
     var two = function (n) { return (n < 10 ? '0' : '') + n; };
-    return '前に読んだ内容です（' + two(d.getHours()) + ':' + two(d.getMinutes()) + '）。新しい内容を読んでいます';
+    // afterSave: 保存を送って生地の詳細へ戻った（C-2 ── 計画 zc-2026-12-s2c2 の C0 ② 2-4）。保存の結果が出たら読み直す
+    return '前に読んだ内容です（' + two(d.getHours()) + ':' + two(d.getMinutes()) + '）。' + (afterSave ? '保存の結果が出たら読み直します' : '新しい内容を読んでいます');
   }
 
   /**
@@ -575,6 +582,62 @@
     if (f.checking) return f.conflict ? T.conflict : '確認中';
     return '合計 ' + unitsText(f.totalUnits) + '・' + String(f.count) + ' 本';
   }
+  /** 生地の詳細に出す削除待ちの本数（C0 ③ 3-3。読むだけ。0 本・数でないときは空）。 */
+  function deleteWaitText(f) {
+    if (!f || f.checking || typeof f.deleteWaitCount !== 'number' || !(f.deleteWaitCount > 0)) return '';
+    return '0 m（削除待ち）' + String(f.deleteWaitCount) + ' 本 ── 戻すのは管理者（段 3 の復元）';
+  }
+  /**
+   * 保存ボタンの文（C0 ② 2-3 ── D-2）。減らすときは選んだ種別（既定は使用）、増やすときは訂正。押す前に種別が目に入るように。
+   */
+  function saveButtonText(current, adjusted, chosen) {
+    if (typeof current !== 'number' || typeof adjusted !== 'number' || adjusted === current) return '保存';
+    if (adjusted > current) return '訂正で保存';
+    return chosen === 'discard' ? '廃棄で保存' : (chosen === 'use' ? '使用で保存' : '保存');
+  }
+  /** 減らしたときの種別の既定（D-2）。減らしていて、まだ選んでいなければ「使用」。ほかは今の選びのまま。 */
+  function defaultChosen(current, adjusted, chosen) {
+    return typeof current === 'number' && typeof adjusted === 'number' && adjusted < current && chosen !== 'use' && chosen !== 'discard' ? 'use' : chosen;
+  }
+  /** 0 m で保存するときに確かめる文（C0 ③ 3-3）。0 m でなければ null。 */
+  function zeroConfirmText(adjusted) {
+    return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 段 3 の復元）。0 m で保存しますか？' : null;
+  }
+  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷' };
+  /**
+   * 履歴の 1 行（C0 ③ 3-4 ── 設計書 1.7-8: 日時・種別・前 → 後・増減・操作者・コメント）。withLabel: 生地の履歴のとき、ロール番号を先に出す。
+   * 受け口の文字は文字のまま（textContent で入れる）。日時は受け口の ISO の文字の月日と時分だけを出す（端末の時計で直さない）。
+   */
+  function historyLineText(it, withLabel) {
+    if (!it) return '';
+    var at = typeof it.occurredAt === 'string' ? it.occurredAt : '';
+    var m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(at);
+    var when = m ? Number(m[1]) + '/' + Number(m[2]) + ' ' + m[3] + ':' + m[4] : at;
+    var type = Object.prototype.hasOwnProperty.call(HIST_TYPE, it.operationType) ? HIST_TYPE[it.operationType] : String(it.operationType || '');
+    // 前の長さが無い（入荷登録は前を空で書く ── 受け口 14_intake.gs）ときは「—」で表し、後の長さと増分は出す
+    var isNum = function (v) { return typeof v === 'number' && isFinite(v); };
+    var nums = '';
+    if (isNum(it.afterUnits)) {
+      nums = (isNum(it.beforeUnits) ? unitsText(it.beforeUnits) : '—') + ' → ' + unitsText(it.afterUnits);
+      if (isNum(it.deltaUnits)) nums += '（' + (it.deltaUnits >= 0 ? '＋' : '−') + unitsText(Math.abs(it.deltaUnits)) + '）';
+    }
+    var parts = [when];
+    if (withLabel && it.rollLabel !== undefined && it.rollLabel !== null && it.rollLabel !== '') parts.push(String(it.rollLabel));
+    parts.push(type, nums, String(it.actorName === undefined || it.actorName === null ? '' : it.actorName));
+    var line = parts.filter(function (x) { return x !== ''; }).join('　');
+    if (typeof it.reason === 'string' && it.reason !== '') line += '　「' + it.reason + '」';
+    return line;
+  }
+  /** 履歴の下に出す文（件数の上限・確かめ中の行を出していない）。返す: 文の並び。 */
+  function historyNotes(data, count) {
+    var out = [];
+    if (count === 0) out.push('履歴はありません');
+    if (data && data.more === true) out.push('新しい ' + count + ' 件だけを出しています');
+    if (data && data.withheld === true) out.push('結果を確かめている操作の履歴は出していません');
+    return out;
+  }
+  /** 履歴の返事が画面に出せる形か（items が並び）。 */
+  function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
   var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録' };
   var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
   function opKindText(k) { return Object.prototype.hasOwnProperty.call(OP_KIND, k) ? OP_KIND[k] : String(k); }
@@ -709,7 +772,7 @@
 
 
   return {
-    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete,
+    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, rollIdentified: rollIdentified, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED, REGISTER_FAILED: REGISTER_FAILED, REGISTER_FAILED_TEXT: REGISTER_FAILED_TEXT,
     validRegisterResult: validRegisterResult, registerOutcome: registerOutcome, lengthOk: lengthOk,
@@ -718,7 +781,8 @@
     longestIntakeForm: longestIntakeForm, INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
     newOperationId: newOperationId, unitsText: unitsText, stepValue: stepValue, canStep: canStep, saveTypeFor: saveTypeFor, canSave: canSave, adjustText: adjustText, reasonOk: reasonOk, savePayload: savePayload, formShape: formShape, saveFollowUp: saveFollowUp,
-    rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, opKindText: opKindText, opStatusText: opStatusText,
+    rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, deleteWaitText: deleteWaitText, saveButtonText: saveButtonText, defaultChosen: defaultChosen, zeroConfirmText: zeroConfirmText,
+    historyLineText: historyLineText, historyNotes: historyNotes, historyDataComplete: historyDataComplete, opKindText: opKindText, opStatusText: opStatusText,
     tokenClaims: tokenClaims, resigninDecision: resigninDecision, validSaveResult: validSaveResult,
     TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
     SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
