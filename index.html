@@ -137,6 +137,31 @@
       <button type="button" id="save">保存</button>
       <p id="save-wait" class="muted" hidden></p>
     </div>
+    <div id="roll-edit" hidden>
+      <button type="button" id="corr-open">入荷時長さを直す</button>
+      <button type="button" id="info-open">付帯情報を直す</button>
+      <p id="roll-edit-wait" class="muted" hidden></p>
+    </div>
+    <div id="corr-form" hidden>
+      <p>新しい入荷時長さ:<br><span id="corr-len" class="value"></span></p>
+      <div id="corr-steps"></div>
+      <p><label for="corr-reason">コメント（任意・500 字まで）</label><br><textarea id="corr-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <ul id="corr-lines"></ul>
+      <p id="corr-problems" class="msg" style="white-space:pre-line" hidden></p>
+      <button type="button" id="corr-cancel">やめる</button>
+      <button type="button" id="corr-send">この長さで直す</button>
+    </div>
+    <div id="info-form" hidden>
+      <p><label for="info-date">入荷日</label><br><input type="date" id="info-date" style="font-size:1rem"></p>
+      <p><label for="info-supplier">仕入先（100 字まで）</label><br><input type="text" id="info-supplier" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="info-project">案件番号（100 字まで）</label><br><input type="text" id="info-project" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="info-note">備考（500 字まで）</label><br><textarea id="info-note" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <p><label for="info-reason">コメント（任意・500 字まで）</label><br><textarea id="info-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <ul id="info-lines"></ul>
+      <p id="info-problems" class="msg" style="white-space:pre-line" hidden></p>
+      <button type="button" id="info-cancel">やめる</button>
+      <button type="button" id="info-send">この内容で直す</button>
+    </div>
     <button type="button" id="roll-reload">読み直す</button>
     <button type="button" id="roll-history">履歴を見る</button>
     <p id="roll-history-note" class="muted" hidden></p>

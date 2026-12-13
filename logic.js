@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2c2-2'; // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s2c3-1'; // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -38,6 +38,10 @@
   var SAVE_FAILED = ['VERSION_CONFLICT', 'NOT_FOUND', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'OUT_OF_RANGE', 'BAD_KIND', 'NO_CHANGE', 'DATA_CONFLICT', 'FORBIDDEN_ROLE', 'STOPPED_NO_EFFECT'];
   // 入荷登録で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_.register_rolls と、持ち主が片づけた STOPPED_NO_EFFECT ── 補遺 §2.1 の 2 行目）
   var REGISTER_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'FABRIC_INACTIVE', 'DATA_CONFLICT', 'OUT_OF_RANGE', 'BAD_DATE', 'TOO_LONG', 'ID_RETRY_EXHAUSTED', 'SEQ_EXHAUSTED', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  // 入荷時長さの訂正・付帯情報の編集で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 2 の補遺 第2部 §15.4。C0 ③ 3-1）
+  var CORRECT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'CORRECTION_NOT_ALLOWED', 'OUT_OF_RANGE', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var EDIT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'VERSION_CONFLICT', 'BAD_DATE', 'TOO_LONG', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  // ★ STOPPED_NO_EFFECT は、持ち主が「途中で止まり、何もしなかった」と片づけた操作（受け口 06_ops.gs の resultOf_ ── 種類を問わず返す）。保存・入荷登録と同じく失敗と決まった
   // ★ FORBIDDEN_ROLE（保存の業務の確かめ ── 08_w1.gs）と STOPPED_NO_EFFECT（持ち主が「途中で止まり、何もしなかった」と片づけた操作の再送 ── README）は、基準の AC-U-W-6 の列に無いが、受け口が failed の行の結果として返すので同じ扱いにした
 
   var T = {
@@ -70,6 +74,37 @@
     registered: '登録しました',
     registerUnknown: '登録できたかどうか分かりません。「結果を確かめる」を押してください',
     registerNotReceivedNoBody: '届いていません。もう一度、入力して登録してください', // 補遺 §2.3 の 3
+    corrected: '入荷時長さを直しました',
+    correctUnknown: '入荷時長さを直せたかどうか分かりません。「結果を確かめる」を押してください',
+    infoEdited: '付帯情報を直しました',
+    editUnknown: '付帯情報を直せたかどうか分かりません。「結果を確かめる」を押してください',
+    editNotReceivedNoBody: '届いていません。もう一度、入力して直してください',
+  };
+  // 入荷時長さの訂正・付帯情報の編集の失敗と決まった理由（C0 ③ 3-1。理由を出し、入力をそのロールに残す）
+  var CORRECT_FAILED_TEXT = {
+    FORBIDDEN_ROLE: 'この操作は許されていません',
+    NOT_FOUND: 'このロールは見つかりません',
+    DATA_CONFLICT: '記録が食い違っています（管理者が確かめます）',
+    DELETE_WAIT: 'このロールは削除待ちのため、直せません',
+    NEEDS_STOCKTAKE: '棚卸しが要るため、直せません（管理者に連絡してください）',
+    VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
+    CORRECTION_NOT_ALLOWED: 'このロールの入荷時長さは直せません（登録した人が使う前だけ。ほかは管理者に連絡してください）',
+    OUT_OF_RANGE: '長さが範囲の外です（使いかけのロールは残量より短くできません）',
+    NO_CHANGE: '値が変わっていません',
+    TOO_LARGE: '記録が大きすぎて直せません（管理者に連絡してください）',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+  var EDIT_FAILED_TEXT = {
+    FORBIDDEN_ROLE: 'この操作は許されていません',
+    NOT_FOUND: 'このロールは見つかりません',
+    DATA_CONFLICT: '記録が食い違っています（管理者が確かめます）',
+    DELETE_WAIT: 'このロールは削除待ちのため、直せません',
+    VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
+    BAD_DATE: '入荷日が正しくありません（今日より後の日は選べません）',
+    TOO_LONG: '仕入先・案件番号・備考のどれかが長すぎます',
+    NO_CHANGE: '値が変わっていません',
+    TOO_LARGE: '記録が大きすぎて直せません（備考を短くするか、管理者に連絡してください）',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
   };
   // 入荷登録の失敗と決まった理由（AC-U-I-7 ── 補遺 §2.1。理由を出し、入力を残す）
   var REGISTER_FAILED_TEXT = {
@@ -124,6 +159,38 @@
     if (!ok) return false;
     var distinct = function (list) { var seen = {}; return list.every(function (v) { var k = 'k:' + v; if (own(seen, k)) return false; seen[k] = true; return true; }); };
     return distinct(r.rolls.map(function (x) { return x.rollId; })) && distinct(r.rolls.map(function (x) { return x.rollLabel; })) && distinct(r.historyIds);
+  }
+  /**
+   * 入荷時長さの訂正の結果の形（受け口 15_correct.gs: { code: 'OK', rollId, version, beforeInitialUnits, initialUnits, remainingUnits, historyId }）。
+   * expect: 送った操作の { rollId, initialUnits }（分からない欄は null ── 端末・前の本人から戻した操作）。食い違えば成功の形ではない
+   */
+  function validCorrectResult(r, expect) {
+    if (!r || typeof r !== 'object' || r.code !== 'OK') return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !nonNegInt(r.version) || typeof r.historyId !== 'string' || r.historyId === '') return false;
+    if (!nonNegInt(r.beforeInitialUnits) || !nonNegInt(r.initialUnits) || !nonNegInt(r.remainingUnits)) return false;
+    // 受け口が成功で返せる長さだけ（本文の有無によらない ── 段 2 の補遺 第2部 §14.1 の 7・§15.1）: 新しい長さは 1 以上で前と違い、残量はそれ以下
+    if (r.initialUnits < 1 || r.initialUnits === r.beforeInitialUnits || r.remainingUnits > r.initialUnits) return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.rollId === 'string' && r.rollId !== e.rollId) return false;
+    if (typeof e.initialUnits === 'number' && r.initialUnits !== e.initialUnits) return false;
+    return true;
+  }
+  var INFO_COLS = ['received_date', 'supplier', 'project_no', 'note']; // 列の名前の順（受け口の changedFields の順）
+  /**
+   * 付帯情報の編集の結果の形（{ code: 'OK', rollId, version, historyId, changedFields }）。changedFields は 4 つの列の名前のうち 1 つ以上で、重ならない。
+   * expect: { rollId, fields: 送った欄の列の名前の並び }（分からない欄は null）。送った欄と結果の欄が違えば成功の形ではない
+   */
+  function validEditResult(r, expect) {
+    if (!r || typeof r !== 'object' || r.code !== 'OK') return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !nonNegInt(r.version) || typeof r.historyId !== 'string' || r.historyId === '') return false;
+    var cf = r.changedFields;
+    if (!Array.isArray(cf) || cf.length < 1) return false;
+    var seen = {};
+    for (var i = 0; i < cf.length; i++) { if (INFO_COLS.indexOf(cf[i]) < 0 || own(seen, cf[i])) return false; seen[cf[i]] = true; }
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.rollId === 'string' && r.rollId !== e.rollId) return false;
+    if (Array.isArray(e.fields) && (e.fields.length !== cf.length || !e.fields.every(function (c) { return own(seen, c); }))) return false;
+    return true;
   }
   /** 確かめられないときの文（AC-U-Q-5 第3版）: 受け口が adminNotified を真で返したときだけ「知らせました」。 */
   function unverifiableText(data) {
@@ -192,11 +259,21 @@
    * data: 返事の data（UNVERIFIABLE の adminNotified を見るためだけに使う。無ければ null）
    */
   // 書き込みの種類ごとの表（残量の保存 save・入荷登録 register ── 補遺 §2.1: 分け方は同じで、成功の形・失敗の符号と文・文だけが違う）
+  // 書き込みの種類ごとの表（save 残量の保存 ／ register 入荷登録 ／ correct 入荷時長さの訂正 ／ edit 付帯情報の編集）。答えの分け方は 1 つ（C0 ③ 3-1）
   var WRITE_KINDS = {
-    save: { valid: validSaveResult, failed: SAVE_FAILED, failedText: SAVE_FAILED_TEXT, ok: T.saved, unknown: T.unknown, failedDefault: '保存できませんでした' },
-    register: { valid: validRegisterResult, failed: REGISTER_FAILED, failedText: REGISTER_FAILED_TEXT, ok: T.registered, unknown: T.registerUnknown, failedDefault: '登録できませんでした' },
+    save: { valid: validSaveResult, failed: SAVE_FAILED, failedText: SAVE_FAILED_TEXT, ok: T.saved, unknown: T.unknown, failedDefault: '保存できませんでした', noun: '保存' },
+    register: { valid: validRegisterResult, failed: REGISTER_FAILED, failedText: REGISTER_FAILED_TEXT, ok: T.registered, unknown: T.registerUnknown, failedDefault: '登録できませんでした', noun: '入荷登録' },
+    correct: { valid: validCorrectResult, failed: CORRECT_FAILED, failedText: CORRECT_FAILED_TEXT, ok: T.corrected, unknown: T.correctUnknown, failedDefault: '直せませんでした', noun: '入荷時長さの訂正' },
+    edit: { valid: validEditResult, failed: EDIT_FAILED, failedText: EDIT_FAILED_TEXT, ok: T.infoEdited, unknown: T.editUnknown, failedDefault: '直せませんでした', noun: '付帯情報の編集' },
   };
-  function writeKind(kind) { return kind === 'register' ? WRITE_KINDS.register : WRITE_KINDS.save; }
+  // 種類を渡さない呼び方（undefined）は残量の保存（開発用の道具の 2 か所 ── 保存だけを送る）。端末・前の本人から戻す操作は、4 つの種類のほかを落としてから渡す（app.js の storeValid・takeAside）
+  // 種類を明示したのに知らない（4 つのどれでもない）ときは保存に倒さない: 成功の形も失敗の符号も持たず、答えは「結果が分からない」（C0 3-2）
+  var UNKNOWN_KIND = { valid: function () { return false; }, failed: [], failedText: {}, ok: T.unknown, unknown: T.unknown, failedDefault: T.unknown, noun: '書き込み' };
+  function writeKind(kind) { return own(WRITE_KINDS, kind) ? WRITE_KINDS[kind] : kind === undefined ? WRITE_KINDS.save : UNKNOWN_KIND; }
+  /** 書き込みの種類の名前（帯の文 ──「結果を確かめていない○○があります」）。 */
+  function writeNoun(kind) { return writeKind(kind).noun; }
+  /** その種類の失敗の文が「見つからない」か（知らせのボタンを「一覧を読み直す」にする ── C0 ④ の表）。 */
+  function isNotFoundText(kind, text) { var K = writeKind(kind); return own(K.failedText, 'NOT_FOUND') && text === K.failedText.NOT_FOUND; }
 
   function saveOutcome(transport, code, data, kind, expect) {
     var K = writeKind(kind);
@@ -238,7 +315,7 @@
     }
     if (code === 'FAILED') {
       var rc = d.result && typeof d.result.code === 'string' ? d.result.code : '';
-      if (rc === '') return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 理由を読めない答えでは照会を閉じない
+      if (rc === '' || K === UNKNOWN_KIND) return { outcome: 'unknown', text: T.queryFailed, next: 'queryAgain' }; // 理由を読めない答え・知らない種類の操作では照会を閉じない（C0 3-2）
       return { outcome: 'failed', text: own(K.failedText, rc) ? K.failedText[rc] : K.failedDefault, next: 'newId' };
     }
     if (code === 'NOT_RECEIVED') {
@@ -379,10 +456,12 @@
     if (typeof roll.rollId !== 'string' || roll.rollId === '' || roll.rollId !== rollId) return false;
     if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !shownValue(roll.fabricName)) return false;
     if (ROLL_STATUSES.indexOf(roll.status) < 0) return false;
-    if (!finiteNumber(roll.initialUnits) || !finiteNumber(roll.version)) return false;
-    // 要確認のロールは数を出さない（受け口は null を返す）。数との組は形の違う返事（生地詳細の行と同じ ── tg-s2s-speed 第4巡の前）
-    if (roll.status === 'needs_review') return roll.remainingUnits === null;
-    return finiteNumber(roll.remainingUnits);
+    if (!finiteNumber(roll.version)) return false;
+    // 付帯情報の確認中（段 2 の補遺 第2部 §18 の 2）: 4 欄とも null だけが正しい（実際の空欄 "" と分ける）
+    if (roll.infoChecking === true && !(roll.receivedDate === null && roll.supplier === null && roll.projectNo === null && roll.note === null)) return false;
+    // 要確認のロールは入荷時長さも残量も出さない（受け口は null を返す ── 第2部 §18 の 1）。数との組は形の違う返事
+    if (roll.status === 'needs_review') return roll.initialUnits === null && roll.remainingUnits === null;
+    return finiteNumber(roll.initialUnits) && finiteNumber(roll.remainingUnits);
   }
 
   function saveFollowUp(o, resent) {
@@ -507,6 +586,91 @@
   // ★ 上限は受け口の Settings の既定（01_config.gs の SETTING_DEFAULTS）と同じ値を、画面ではここの 1 か所に置く（AC-U-I-2）。設定を変えたら、ここも変える
   var INTAKE = { MAX_COUNT: 10, MAX_LENGTH_UNITS: 2000, MAX_TEXT: 100, MAX_NOTE: 500, TOLERANCE: 0.1 };
   var DATE_FORM = /^\d{4}-\d{2}-\d{2}$/;
+
+  // ---- 入荷時長さの訂正・付帯情報の編集（C0 ④ 4-3・4-4 ── 段 2 の補遺 第2部 §13） ----
+  // 上限は入荷登録と同じ値（受け口は Settings の register_max_* を読む ── 第2部 §14.1 の 7・§14.3 の 5。画面は押す前の目安で、最後に決めるのは受け口）
+  /** 訂正の入力の確かめ。roll: 今のロール詳細。units: 新しい入荷時長さ。返す: 押せない理由の文の並び（空なら押せる）。 */
+  function correctProblems(roll, units) {
+    var out = [];
+    if (!roll || !finiteNumber(roll.initialUnits)) return ['入荷時長さを読めていません'];
+    if (!nonNegInt(units) || units < 1 || units > INTAKE.MAX_LENGTH_UNITS) out.push('入荷時長さは 0.1 m〜' + unitsText(INTAKE.MAX_LENGTH_UNITS) + ' です');
+    else if (units === roll.initialUnits) out.push('今と同じ長さです');
+    else if (roll.status === 'in_use' && finiteNumber(roll.remainingUnits) && units < roll.remainingUnits) out.push('使いかけのロールは、残量（' + unitsText(roll.remainingUnits) + '）より短くできません');
+    return out;
+  }
+  /** 訂正の確かめの文（前と後。未使用なら残量も同じ長さに変わる ── 第2部 §14.2）。 */
+  function correctLines(roll, units) {
+    if (!roll || !finiteNumber(roll.initialUnits) || !finiteNumber(units)) return [];
+    var out = ['入荷時長さ ' + unitsText(roll.initialUnits) + ' → ' + unitsText(units)];
+    if (roll.status === 'unused' && finiteNumber(roll.remainingUnits)) out.push('残量も ' + unitsText(roll.remainingUnits) + ' → ' + unitsText(units) + ' に変わります');
+    else out.push('残量は変わりません（' + unitsText(roll.remainingUnits) + '）');
+    return out;
+  }
+  /** 訂正の要求の本文（トークンは呼ぶ側が足す）。コメントは前後の空白を除き、空なら送らない。 */
+  function correctPayload(operationId, roll, units, reason) {
+    var body = { kind: 'correctInitialLength', operationId: operationId, rollId: roll.rollId, version: roll.version, initialUnits: units };
+    var r = typeof reason === 'string' ? reason.trim() : '';
+    if (r !== '') body.reason = r;
+    return body;
+  }
+  // 付帯 4 欄: [要求のキー, 列の名前, 見出し, 字数の上限（入荷日は形で見る）]
+  var INFO_FIELDS = [['receivedDate', 'received_date', '入荷日', null], ['supplier', 'supplier', '仕入先', INTAKE.MAX_TEXT], ['projectNo', 'project_no', '案件番号', INTAKE.MAX_TEXT], ['note', 'note', '備考', INTAKE.MAX_NOTE]];
+  function cellText(v) { return v === null || v === undefined ? '' : String(v); }
+  /** 編集の入力の初めの値（今の値を文字にして入れる ── 受け口は数・真偽をセルの値のまま返す。第2部 §15.3）。 */
+  function infoFormOf(roll) {
+    var f = {};
+    INFO_FIELDS.forEach(function (x) { f[x[0]] = roll ? cellText(roll[x[0]]) : ''; });
+    return f;
+  }
+  /**
+   * 変えた欄（C0 4-4「変えた欄だけ送る」）。返す: [{ key, col, label, before, after }]。
+   * base: 入力を開いた時点の値（infoFormOf）。渡せば、本人が開いた時点から変えた欄だけを数える（読み直してロールの値が変わっても、
+   * 本人が触っていない欄を「変えた」としない ── ほかの人の変更を古い文字で上書きしない）。そのうえで今の値の文字と同じ欄は送らない。
+   */
+  function infoChanges(roll, form, base) {
+    if (!roll || !form) return [];
+    return INFO_FIELDS.filter(function (x) {
+      var v = form[x[0]];
+      return typeof v === 'string' && v !== cellText(roll[x[0]]) && (!base || v !== base[x[0]]);
+    })
+      .map(function (x) { return { key: x[0], col: x[1], label: x[2], before: cellText(roll[x[0]]), after: form[x[0]] }; });
+  }
+  /** 編集の入力の確かめ。返す: 押せない理由の文の並び。 */
+  function infoProblems(roll, form, today, base) {
+    var ch = infoChanges(roll, form, base);
+    if (ch.length === 0) return ['変えた欄がありません'];
+    var out = [];
+    ch.forEach(function (c) {
+      if (c.key === 'receivedDate') { if (c.after !== '' && (!calendarDate(c.after) || c.after > today)) out.push('入荷日は今日までの日です'); return; }
+      var max = INFO_FIELDS.filter(function (x) { return x[0] === c.key; })[0][3];
+      if (c.after.length > max) out.push(c.label + 'は ' + max + ' 字までです');
+    });
+    return out;
+  }
+  /** 編集の確かめの行（変えた欄の前と後。空は「（空）」）。 */
+  function infoLines(roll, form, base) {
+    var shown = function (v) { return v === '' ? '（空）' : v; };
+    return infoChanges(roll, form, base).map(function (c) { return c.label + ': ' + shown(c.before) + ' → ' + shown(c.after); });
+  }
+  /** 編集の要求の本文。fields は変えた欄だけ（空にした欄は ""）。 */
+  function editPayload(operationId, roll, form, reason, base) {
+    var fields = {};
+    infoChanges(roll, form, base).forEach(function (c) { fields[c.key] = c.after; });
+    var body = { kind: 'editRollInfo', operationId: operationId, rollId: roll.rollId, version: roll.version, fields: fields };
+    var r = typeof reason === 'string' ? reason.trim() : '';
+    if (r !== '') body.reason = r;
+    return body;
+  }
+  /** 編集の本文の欄の、列の名前の並び（列の順 ── 結果の changedFields と照らす）。 */
+  function editFieldCols(payload) {
+    var f = payload && payload.fields && typeof payload.fields === 'object' ? payload.fields : null;
+    if (!f) return null;
+    return INFO_FIELDS.filter(function (x) { return own(f, x[0]); }).map(function (x) { return x[1]; });
+  }
+  /** 編集の結果の文に添える、変えた欄の見出し（受け口の changedFields から）。 */
+  function changedLabels(cols) {
+    return Array.isArray(cols) ? cols.filter(function (c) { return own(COL_LABEL, c); }).map(function (c) { return COL_LABEL[c]; }) : [];
+  }
 
   /** 本数を＋／−で変えた次の値（1〜上限の外へは進めない）。 */
   function countStep(count, delta) {
@@ -650,11 +814,28 @@
   function zeroConfirmText(adjusted) {
     return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 段 3 の復元）。0 m で保存しますか？' : null;
   }
-  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷' };
+  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更' };
+  // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
+  var COL_LABEL = { received_date: '入荷日', supplier: '仕入先', project_no: '案件番号', note: '備考', initial_length_units: '入荷時長さ' };
   /**
    * 履歴の 1 行（C0 ③ 3-4 ── 設計書 1.7-8: 日時・種別・前 → 後・増減・操作者・コメント）。withLabel: 生地の履歴のとき、ロール番号を先に出す。
    * 受け口の文字は文字のまま（textContent で入れる）。日時は受け口の ISO の文字の月日と時分だけを出す（端末の時計で直さない）。
    */
+  /**
+   * 履歴の changedFields が、その種別の形か（受け口 10_read.gs の changedFieldsOf_ と同じ決まり ── 基準 AC-H-追・AC-U-E-11）。
+   * 入荷時長さの訂正: initial_length_units だけで、変更前は 0 以上の整数・変更後は 1 以上の整数 ／ 属性変更: 付帯 4 欄の 1 つ以上で、変更前は文字・有限の数・真偽・変更後は文字
+   */
+  function changedFieldsValid(type, cf) {
+    if (!cf || typeof cf !== 'object' || Array.isArray(cf)) return false;
+    var keys = Object.keys(cf);
+    if (keys.length === 0 || !keys.every(function (k) { return Array.isArray(cf[k]) && cf[k].length === 2; })) return false;
+    if (type === 'initial_correction') return keys.length === 1 && keys[0] === 'initial_length_units' && nonNegInt(cf.initial_length_units[0]) && nonNegInt(cf.initial_length_units[1]) && cf.initial_length_units[1] >= 1;
+    if (type === 'attribute_change') {
+      var cell = function (x) { return typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && isFinite(x)); };
+      return keys.every(function (k) { return INFO_COLS.indexOf(k) >= 0 && cell(cf[k][0]) && typeof cf[k][1] === 'string'; });
+    }
+    return false;
+  }
   function historyLineText(it, withLabel) {
     if (!it) return '';
     var at = typeof it.occurredAt === 'string' ? it.occurredAt : '';
@@ -668,9 +849,18 @@
       nums = (isNum(it.beforeUnits) ? unitsText(it.beforeUnits) : '—') + ' → ' + unitsText(it.afterUnits);
       if (isNum(it.deltaUnits)) nums += '（' + (it.deltaUnits >= 0 ? '＋' : '−') + unitsText(Math.abs(it.deltaUnits)) + '）';
     }
+    // 入荷時長さの訂正は入荷時長さの前後を、属性変更は変えた欄の名前を添える（C0 ③ 3-5 ── changedFields は受け口が解いた形。無い・形が違えば添えない）
+    var cf = changedFieldsValid(it.operationType, it.changedFields) ? it.changedFields : null;
+    var extra = '';
+    if (it.operationType === 'initial_correction' && cf) {
+      extra = '入荷時長さ ' + unitsText(cf.initial_length_units[0]) + ' → ' + unitsText(cf.initial_length_units[1]);
+    } else if (it.operationType === 'attribute_change' && cf) {
+      var names = INFO_COLS.filter(function (c) { return own(cf, c); }).map(function (c) { return COL_LABEL[c]; });
+      if (names.length > 0) extra = '変えた欄: ' + names.join('・');
+    }
     var parts = [when];
     if (withLabel && it.rollLabel !== undefined && it.rollLabel !== null && it.rollLabel !== '') parts.push(String(it.rollLabel));
-    parts.push(type, nums, String(it.actorName === undefined || it.actorName === null ? '' : it.actorName));
+    parts.push(type, extra, nums, String(it.actorName === undefined || it.actorName === null ? '' : it.actorName));
     var line = parts.filter(function (x) { return x !== ''; }).join('　');
     if (typeof it.reason === 'string' && it.reason !== '') line += '　「' + it.reason + '」';
     return line;
@@ -685,7 +875,7 @@
   }
   /** 履歴の返事が画面に出せる形か（items が並び）。 */
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
-  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録' };
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集' };
   var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
   function opKindText(k) { return Object.prototype.hasOwnProperty.call(OP_KIND, k) ? OP_KIND[k] : String(k); }
   function opStatusText(s) { return Object.prototype.hasOwnProperty.call(OP_STATUS, s) ? OP_STATUS[s] : String(s); }
@@ -823,6 +1013,9 @@
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED, REGISTER_FAILED: REGISTER_FAILED, REGISTER_FAILED_TEXT: REGISTER_FAILED_TEXT,
     validRegisterResult: validRegisterResult, registerOutcome: registerOutcome, lengthOk: lengthOk,
+    CORRECT_FAILED: CORRECT_FAILED, EDIT_FAILED: EDIT_FAILED, CORRECT_FAILED_TEXT: CORRECT_FAILED_TEXT, EDIT_FAILED_TEXT: EDIT_FAILED_TEXT, validCorrectResult: validCorrectResult, validEditResult: validEditResult,
+    writeNoun: writeNoun, isNotFoundText: isNotFoundText, correctProblems: correctProblems, correctLines: correctLines, correctPayload: correctPayload,
+    infoFormOf: infoFormOf, infoChanges: infoChanges, infoProblems: infoProblems, infoLines: infoLines, editPayload: editPayload, editFieldCols: editFieldCols, changedLabels: changedLabels,
     INTAKE: INTAKE, countStep: countStep, lengthStep: lengthStep, stdOf: stdOf, lengthsForCount: lengthsForCount, intakeLengthText: intakeLengthText, intakeNextLabel: intakeNextLabel,
     outOfTolerance: outOfTolerance, todayText: todayText, calendarDate: calendarDate, intakeProblems: intakeProblems, registerPayload: registerPayload, intakeConfirmLines: intakeConfirmLines,
     longestIntakeForm: longestIntakeForm, INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,

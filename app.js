@@ -69,7 +69,8 @@
     fabric: null, fabricEpoch: undefined, // 生地詳細に出している生地と、それと組の世代（新しく読めたときだけ数。入荷登録の操作 ID に使う）
     intake: null, // 入荷登録の入力 { fabricId, fabricName, fabricCode, std, active, step: 'head' | 0.. | 'confirm', form: { count, lengths, receivedDate, supplier, projectNo, note }, touched }
     drafts: {}, // ロールごとの入力の下書き { adjusted, chosen, reason, base }
-    // 結果の分からない保存・入荷登録: { kind: 'save'|'register', sub, operationId, payload, rollId, fabricId, label, phase: 'sending'|'unknown'|'resendable', sends, seq, inflight }
+    rollEdits: {}, // ロールごとの 2 つの操作の入力 { mode: 'initial'|'info'|null, initial, info: { receivedDate, supplier, projectNo, note }, infoBase（開いた時点の値）, reasons: { initial, info }, keeps: { initial, info }（残す印 ── 3-1） }（C0 ④ 4-3・4-4。サインインし直しでは保ち、本人を替えたら消す）
+    // 結果の分からない保存・入荷登録・入荷時長さの訂正・付帯情報の編集: { kind: 'save'|'register'|'correct'|'edit', sub, operationId, payload, rollId, fabricId, label, phase: 'sending'|'unknown'|'resendable', sends, seq, inflight }
     pending: null,
     aside: [], // 別の本人がサインインしたときに残した前の本人の保存（{ sub, operationId } だけ）
     last: { code: '', v: '', operationId: '' },
@@ -96,6 +97,8 @@
   function textOf(v) { return v === null || v === undefined ? '' : String(v); }
   function randomBytes() { var b = new Uint8Array(16); window.crypto.getRandomValues(b); return b; }
   function draftOf(rollId) { return Object.prototype.hasOwnProperty.call(state.drafts, rollId) ? state.drafts[rollId] : null; }
+  // 残量に未保存の調整がある（訂正と混ぜない ── C0 4-3）
+  function draftUnsaved(roll) { var dr = roll ? draftOf(roll.rollId) : null; return !!dr && typeof roll.remainingUnits === 'number' && dr.adjusted !== roll.remainingUnits; }
   function busySaving() { return !!state.pending && state.pending.inflight === true; }
   function canAct() { return state.authed && !state.signing; } // 受け口へ読み取り・保存・照会を送ってよいか（区切りの内で、サインインが通っている）
   // ---- 前に読んだ中身（S-5） ----
@@ -113,7 +116,8 @@
   // 入荷登録の結果を待つ間は今のとおり止める（C-2 は残量の保存だけ）
   function editLocked() { return !canAct() || state.navLoading || devRunning() || registerPending(); }
   function registerPending() { return !!state.pending && state.pending.kind === 'register'; }
-  function rollPending(rollId) { var p = state.pending; return !!p && p.kind === 'save' && p.rollId === rollId; }
+  function rollPending(rollId) { var p = state.pending; return !!p && p.kind !== 'register' && !!p.rollId && p.rollId === rollId; } // そのロールの保存・訂正・編集の結果を待っている（読むだけ ── 1-4・4-5）
+  function rollWrite(kind) { return kind === 'save' || kind === 'correct' || kind === 'edit'; } // ロールを対象にする書き込み
 
   // ---- 受け口への呼び出し ----
   // 返す: { gen, transport: 'response', reply } か { gen, transport: 'timeout' | 'network' | 'unexpected' | 'unsent' }
@@ -272,6 +276,7 @@
     // （AC-U-H-1 ── Codex tg-s2c2-ui2 第1巡 UI2-R1-1）。同じ種類の画面の描き直しでは保つ（別のロール・別の生地へ移ったときは、描くところで消す）
     var hk = state.hist.target || state.histShown;
     if (hk && hk.slice(0, hk.indexOf(':')) !== name) clearHistory();
+    if (name !== 'roll' && name !== 'signin') dropUnsentRollEdits(null); // 別の種類の画面へ移った: 送っていない訂正・編集の入力を捨てる（サインインの画面は区切りなので保つ ── C3UI-R2-2）
     state.view = name;
     setCacheMark(null); // 画面を出し直した: 前に読んだ中身を出すときは、出したあとで印を付け直す
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
@@ -341,7 +346,8 @@
     for (var i = 0; i < state.aside.length; i++) {
       if (state.aside[i].sub === state.sub) {
         var a = state.aside.splice(i, 1)[0];
-        state.pending = { kind: a.kind === 'register' ? 'register' : 'save', sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, fabricId: null, label: a.label || null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore };
+        if (!(a.kind === 'save' || a.kind === 'register' || a.kind === 'correct' || a.kind === 'edit')) { i--; continue; } // 知らない種類は保存に倒さず落とす（C0 3-2）
+        state.pending = { kind: a.kind, sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, fabricId: null, label: a.label || null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore };
         return true;
       }
     }
@@ -372,11 +378,14 @@
     show('to-admin', false);
     state.fabricId = null; state.rollId = null; state.roll = null; state.rollEpoch = undefined;
     state.drafts = {};
+    state.rollEdits = {}; // 前の本人の 2 つの操作の入力を残さない（C0 ③ 3-1 の最後の行）
+    ['corr-reason', 'info-date', 'info-supplier', 'info-project', 'info-note', 'info-reason'].forEach(function (id) { $(id).value = ''; });
     state.fabric = null; state.fabricEpoch = undefined; state.intake = null; // 前の本人の入荷登録の入力を見せない（補遺 §2.3 の 3）
     state.shownAt = { list: null, fabric: null, roll: null }; // 前の本人の中身の時刻を残さない
     state.memo = { list: null, fabric: {}, roll: {} }; // 前の本人の読んだ中身を残さない（AC-U-C-1）
     state.last = { code: '', v: '', operationId: '' };
-    ['fabric-list', 'roll-list', 'roll-fields', 'steps'].forEach(function (id) { clear($(id)); });
+    ['fabric-list', 'roll-list', 'roll-fields', 'steps', 'corr-steps', 'corr-lines', 'info-lines'].forEach(function (id) { clear($(id)); });
+    ['roll-edit', 'corr-form', 'info-form'].forEach(function (id) { show(id, false); });
     clearAdmin();
     ['fabric-title', 'fabric-summary', 'roll-title', 'who', 'dev-out', 'pending-text', 'adjusted'].forEach(function (id) { setText(id, ''); });
     $('reason').value = '';
@@ -409,7 +418,10 @@
       // 送りを待っていただけの保存（結果を送っている間に押した）: 受け口へは届いていない。照会に回さず、下書きを残して保存をやめる（第2巡 R2-1）
       state.pending = null;
       state.afterSave = null; // 結果は来ない: 約束を外す（対応表 §11.1）
-      result(p.kind === 'register' ? '登録は送る前に止めました（サインインし直したため）。もう一度「登録」を押してください' : '保存は送る前に止めました（サインインし直したため）。もう一度「保存」を押してください');
+      result(p.kind === 'register' ? '登録は送る前に止めました（サインインし直したため）。もう一度「登録」を押してください'
+        : p.kind === 'save' ? '保存は送る前に止めました（サインインし直したため）。もう一度「保存」を押してください'
+        : L.writeNoun(p.kind) + 'は送る前に止めました（サインインし直したため）。入力は残っています。もう一度送ってください');
+      if (p.kind === 'correct' || p.kind === 'edit') { var ke = rollEditOf(p.rollId); if (ke) ke.keeps[p.kind === 'correct' ? 'initial' : 'info'] = true; }
     } else if (p) { p.inflight = false; if (p.phase === 'sending') p.phase = 'unknown'; } // 保存の返事は捨てた。結果は、通ったあと元の ID で照会して決める
     if (state.view !== 'signin') state.resumeView = state.view; // 戻る先（下書きはロールごとに残っている）
     showView('signin'); // 画面を閉じる（権限が変わるかもしれない ── 管理者の一覧を残さない）
@@ -568,6 +580,7 @@
       if (L.rollDetailComplete(d.roll, rollId)) memoPut('roll', rollId, d.roll);
       dropNotice(rollId); // 失敗の知らせは、そのロールを開いたら消す（1-2）
       if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 同じロールの履歴を読んでいる途中なら消さない（C3 の U-2）
+      dropUnsentRollEdits(rollId); // 別のロールへ移った: 前のロールの送っていない入力を捨てる（C3UI-R2-2）
       state.rollId = rollId;
       state.roll = d.roll || null;
       // 世代は表示中のデータと組にして持つ。AC-U-R-4 の欄がそろわない中身では保存を始めない（印の有無によらない ── 書き込みのあとの読み直しも同じ。Codex tg-s2c2-ui-v2 第2巡 UI-V2-R2-2 の同じ形）
@@ -592,6 +605,7 @@
     }, { entry: memoGet('roll', rollId), show: function (roll, at) {
       // 前に読んだ中身は世代を外して出す（保存の欄を出さない ── AC-U-C-3）。下書きは触らない（新しく読めたら今のとおり出す）
       if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 別のロールの履歴を出したままにしない（同じロールの履歴を読んでいる途中なら消さない ── C3 の U-2）
+      dropUnsentRollEdits(rollId);
       state.rollId = rollId; state.roll = roll; state.rollEpoch = undefined;
       state.shownAt.roll = { id: rollId, at: at };
       if (roll.fabricId) state.fabricId = roll.fabricId;
@@ -607,9 +621,11 @@
     var dl = $('roll-fields');
     clear(dl);
     // 残量: 要確認のロールは数を出さない（J-12）
-    [['生地の記号', textOf(roll.fabricCode)], ['メーカー品番', textOf(roll.makerItemNo)], ['入荷時長さ', L.unitsText(roll.initialUnits)],
-      ['残量', L.unitsText(roll.status === 'needs_review' ? null : roll.remainingUnits)], ['状態', L.rollStatusText(roll.status)], ['入荷日', textOf(roll.receivedDate)],
-      ['仕入先', textOf(roll.supplier)], ['案件番号', textOf(roll.projectNo)], ['備考', textOf(roll.note)]].forEach(function (p) {
+    // 要確認のロールは入荷時長さも出さない（受け口は null ── 第2部 §18 の 1）。付帯情報の確認中は 4 欄を「確認中」（§18 の 2）
+    var info = function (v) { return roll.infoChecking === true ? '確認中' : textOf(v); };
+    [['生地の記号', textOf(roll.fabricCode)], ['メーカー品番', textOf(roll.makerItemNo)], ['入荷時長さ', L.unitsText(roll.status === 'needs_review' ? null : roll.initialUnits)],
+      ['残量', L.unitsText(roll.status === 'needs_review' ? null : roll.remainingUnits)], ['状態', L.rollStatusText(roll.status)], ['入荷日', info(roll.receivedDate)],
+      ['仕入先', info(roll.supplier)], ['案件番号', info(roll.projectNo)], ['備考', info(roll.note)]].forEach(function (p) {
       var dt = document.createElement('dt'); dt.textContent = p[0];
       var dd = document.createElement('dd'); dd.textContent = p[1];
       dl.appendChild(dt); dl.appendChild(dd);
@@ -654,15 +670,136 @@
       setText('save', L.saveButtonText(roll.remainingUnits, dr.adjusted, dr.chosen)); // 押す前に種別が目に入る（D-2）
       // 結果を待つ保存がある: 次の保存は結果のあと（1-1）／ このロールは結果待ち（1-4）
       var pw = state.pending;
-      var waitText = waitingThis ? 'このロールの保存の結果を待っています（変えられません）'
+      var waitText = waitingThis ? 'このロールの' + (pw.kind === 'save' ? '保存' : L.writeNoun(pw.kind)) + 'の結果を待っています（変えられません）'
         : !pw ? ''
         : pw.kind === 'register' ? '入荷登録の結果を待っています（結果が出たら保存できます）'
-        : pw.phase === 'unknown' || pw.phase === 'resendable' ? '結果を確かめていない保存があります（上の帯で確かめると保存できます）'
-        : '前の保存の結果を待っています（結果が出たら保存できます）';
+        : pw.phase === 'unknown' || pw.phase === 'resendable' ? '結果を確かめていない' + L.writeNoun(pw.kind) + 'があります（上の帯で確かめると保存できます）'
+        : '前の' + L.writeNoun(pw.kind) + 'の結果を待っています（結果が出たら保存できます）';
       setText('save-wait', waitText);
       show('save-wait', !!waitText);
     }
+    renderRollEdit(roll);
     $('roll-reload').disabled = state.navLoading || busySaving() || devRunning(); // devRunning: 続けて保存・読むの合間に読み直して、道具の読み直しの印を先に外さない
+  }
+
+  // ---- 入荷時長さの訂正・付帯情報の編集（C0 ④ 4-1〜4-6・③ 3-1〜3-7） ----
+  function rollEditOf(rollId) { return Object.prototype.hasOwnProperty.call(state.rollEdits, rollId) ? state.rollEdits[rollId] : null; }
+  // ボタンを押せない（4-1・3-7）: 送れない・読み取りの途中・開発用の道具・道具の読み直しの印・入荷登録の結果待ち（editLocked）／ そのロールの結果を待つ（4-5）
+  function rollEditLocked(roll) { return editLocked() || rollPending(roll.rollId) || (devStaleRoll !== null && devStaleRoll === roll.rollId); }
+  // 送れない: 上に加え、結果を待つ操作がある（保存と同じ列 ── 3-2）
+  function rollEditSendLocked(roll) { return rollEditLocked(roll) || !!state.pending || busySaving(); }
+  function renderRollEdit(roll) {
+    // 出すのは、世代がある（前に読んだ中身・確定のあとの印の間は出さない ── 4-1）・受け口の印のどちらかが真のとき（4-2 ── 第2部 問い 6）
+    var hasEpoch = typeof state.rollEpoch === 'number';
+    var canC = hasEpoch && roll.canCorrectInitial === true, canI = hasEpoch && roll.canEditInfo === true;
+    show('roll-edit', canC || canI);
+    var ed = rollEditOf(roll.rollId);
+    var mode = ed && hasEpoch ? ed.mode : null;
+    if (mode === 'initial' && !canC) mode = null; // 印が偽になった（読み直した）: 入力を閉じる（値は残す）
+    if (mode === 'info' && !canI) mode = null;
+    show('corr-form', mode === 'initial');
+    show('info-form', mode === 'info');
+    if (!canC && !canI) return;
+    var locked = rollEditLocked(roll);
+    var unsaved = draftUnsaved(roll); // 残量に未保存の調整がある（4-3 ── 2 つの変更を混ぜない。開いたあとに調整しても送れない）
+    show('corr-open', canC);
+    show('info-open', canI);
+    $('corr-open').disabled = locked || unsaved;
+    $('info-open').disabled = locked;
+    var pw = state.pending;
+    var waitText = rollPending(roll.rollId) ? 'このロールの操作の結果を待っています（変えられません）'
+      : pw && (mode === 'initial' || mode === 'info') ? '前の操作の結果を待っています（結果が出たら直せます）' : '';
+    setText('roll-edit-wait', waitText);
+    show('roll-edit-wait', !!waitText);
+    var sendLocked = rollEditSendLocked(roll);
+    if (mode === 'initial') {
+      setText('corr-len', L.unitsText(ed.initial));
+      var steps = $('corr-steps');
+      clear(steps);
+      L.STEPS.forEach(function (st) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = st.label;
+        var nx = L.lengthStep(ed.initial, st.delta);
+        b.disabled = locked || nx === ed.initial || (st.delta > 0 && nx < ed.initial) || (st.delta < 0 && nx > ed.initial); // 押した向きと値の変わる向きをそろえる（上限を超えた長さで「＋」が減らさない ── 入荷登録と同じ）
+        b.addEventListener('click', function () { var e = rollEditOf(roll.rollId); if (!e || rollEditLocked(roll)) return; e.initial = L.lengthStep(e.initial, st.delta); renderRoll(); });
+        steps.appendChild(b);
+      });
+      var lines = $('corr-lines');
+      clear(lines);
+      L.correctLines(roll, ed.initial).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; lines.appendChild(li); });
+      var probs = L.correctProblems(roll, ed.initial);
+      setText('corr-problems', probs.join('\n'));
+      show('corr-problems', probs.length > 0); // 送れない理由はいつも出す（今と同じ長さも ── AC-U-E-2）
+      var cr = $('corr-reason');
+      if (cr.value !== ed.reasons.initial) cr.value = ed.reasons.initial;
+      cr.disabled = locked;
+      $('corr-send').disabled = sendLocked || unsaved || probs.length > 0 || !L.reasonOk(ed.reasons.initial);
+      $('corr-cancel').disabled = locked;
+    } else if (mode === 'info') {
+      [['info-date', 'receivedDate'], ['info-supplier', 'supplier'], ['info-project', 'projectNo'], ['info-note', 'note']].forEach(function (x) {
+        var el = $(x[0]);
+        if (el.value !== ed.info[x[1]]) el.value = ed.info[x[1]];
+        el.disabled = locked;
+      });
+      $('info-date').max = L.todayText(Date.now());
+      var ir = $('info-reason');
+      if (ir.value !== ed.reasons.info) ir.value = ed.reasons.info;
+      ir.disabled = locked;
+      var ilines = $('info-lines');
+      clear(ilines);
+      L.infoLines(roll, ed.info, ed.infoBase).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ilines.appendChild(li); });
+      var iprobs = L.infoProblems(roll, ed.info, L.todayText(Date.now()), ed.infoBase);
+      var nothing = L.infoChanges(roll, ed.info, ed.infoBase).length === 0;
+      setText('info-problems', nothing ? '' : iprobs.join('\n'));
+      show('info-problems', !nothing && iprobs.length > 0);
+      $('info-send').disabled = sendLocked || iprobs.length > 0 || !L.reasonOk(ed.reasons.info);
+      $('info-cancel').disabled = locked;
+    }
+  }
+  function openRollEdit(mode) {
+    var roll = state.roll;
+    if (!roll || state.view !== 'roll' || rollEditLocked(roll) || typeof state.rollEpoch !== 'number') return;
+    if (mode === 'initial' && roll.canCorrectInitial !== true) return;
+    if (mode === 'info' && roll.canEditInfo !== true) return;
+    var ed = rollEditOf(roll.rollId);
+    if (!ed) { ed = { mode: null, initial: roll.initialUnits, info: L.infoFormOf(roll), infoBase: L.infoFormOf(roll), reasons: { initial: '', info: '' }, keeps: { initial: false, info: false } }; state.rollEdits[roll.rollId] = ed; }
+    // 開くたびに（別の入力から移ったときも）、その入力を今の値で作り直す。送って失敗と決まった・送る前に止めた入力だけは残す（3-1 ──
+    // 開き直すと同じ値）。入力とコメントは 2 つの操作で別に持つ（片方を開いても、もう片方の残した入力は消えない）
+    if (mode === 'initial' && ed.mode !== 'initial' && !ed.keeps.initial) { ed.initial = roll.initialUnits; ed.reasons.initial = ''; }
+    if (mode === 'info' && ed.mode !== 'info' && !ed.keeps.info) { ed.info = L.infoFormOf(roll); ed.infoBase = L.infoFormOf(roll); ed.reasons.info = ''; }
+    ed.mode = mode;
+    renderRoll();
+  }
+  // 「やめる」: 開いている入力だけを捨てる（もう片方の残した入力は残す）
+  function closeRollEdit() {
+    var roll = state.roll;
+    var ed = roll ? rollEditOf(roll.rollId) : null;
+    if (!roll || !ed || rollEditLocked(roll)) return;
+    if (ed.mode) ed.keeps[ed.mode] = false;
+    ed.mode = null;
+    if (!ed.keeps.initial && !ed.keeps.info) delete state.rollEdits[roll.rollId];
+    renderRoll();
+  }
+  function sendRollEdit(mode) {
+    var roll = state.roll;
+    var ed = roll ? rollEditOf(roll.rollId) : null;
+    if (!roll || !ed || ed.mode !== mode || rollEditSendLocked(roll) || typeof state.rollEpoch !== 'number' || !L.reasonOk(ed.reasons[mode])) return;
+    var operationId = L.newOperationId(state.rollEpoch, Date.now(), randomBytes());
+    var payload;
+    if (mode === 'initial') {
+      if (L.correctProblems(roll, ed.initial).length > 0) return;
+      if (draftUnsaved(roll)) return;
+      payload = L.correctPayload(operationId, roll, ed.initial, ed.reasons.initial);
+    } else {
+      if (L.infoProblems(roll, ed.info, L.todayText(Date.now()), ed.infoBase).length > 0) return;
+      payload = L.editPayload(operationId, roll, ed.info, ed.reasons.info, ed.infoBase);
+    }
+    var kind = mode === 'initial' ? 'correct' : 'edit';
+    state.pending = { kind: kind, sub: state.sub, operationId: operationId, payload: payload, rollId: roll.rollId, fabricId: roll.fabricId || null, label: textOf(roll.fabricName) + ' ' + textOf(roll.rollLabel), base: roll.initialUnits, phase: 'sending', sends: 0, seq: 0, inflight: false, transmitted: false };
+    ed.keeps[mode] = true; // 結果が決まるまで（失敗と決まったあとも）、送った方の入力を作り直さない
+    result('');
+    sendSave(); // 返事を待つ間もロールの詳細に残る（生地へ戻らない ── 3-4）
   }
 
   // 保存ボタンを押せるかの判断に渡すもの（logic.js の canSave）
@@ -781,7 +918,7 @@
     p.phase = 'sending';
     p.sends += 1;
     var resent = p.sends > 1; // 同じ操作 ID の送り直し（2 回目以降の送信）
-    msg(p.kind === 'register' ? '登録しています…' : '保存しています…');
+    msg(p.kind === 'register' ? '登録しています…' : p.kind === 'save' ? '保存しています…' : '送っています…');
     return sendForPending(p, p.payload, function (r) {
       var o = L.saveOutcome(r.transport, codeOf(r), dataOf(r), p.kind, expectOf(p));
       o.resent = resent;
@@ -792,6 +929,8 @@
   // 送った操作の中身（入荷登録の生地と本数）。返事・照会の成功の形を、送ったものと照らす（Codex tg-s2c-intake-ui 第1巡 R1-3）。
   // 本人が替わって戻した操作は本文を持たない（操作 ID だけ ── 補遺 §2.3 の 3）ので、生地と本数は照らさず、返事の中の重なりだけを見る（Codex 第2巡 R2-2）
   function expectOf(p) {
+    if (p && p.kind === 'correct') return { rollId: p.rollId || null, initialUnits: p.payload && typeof p.payload.initialUnits === 'number' ? p.payload.initialUnits : null };
+    if (p && p.kind === 'edit') return { rollId: p.rollId || null, fields: p.payload ? L.editFieldCols(p.payload) : null };
     if (!p || p.kind !== 'register') return null;
     if (!p.payload || !Array.isArray(p.payload.lengths)) return { fabricId: null, count: null };
     return { fabricId: typeof p.payload.fabricId === 'string' ? p.payload.fabricId : null, count: p.payload.lengths.length };
@@ -824,7 +963,7 @@
     if (f.keep) {
       p.phase = f.keep;
       // 前の本人から戻した保存（操作 ID だけ）は、本文が無いので送り直せない。届いていないと分かったので、入れ直してもらう（AC-U-Q-3 第4版）
-      if (f.keep === 'resendable' && !p.payload) { state.pending = null; text = p.kind === 'register' ? L.TEXT.registerNotReceivedNoBody : L.TEXT.notReceivedNoBody; }
+      if (f.keep === 'resendable' && !p.payload) { state.pending = null; text = p.kind === 'register' ? L.TEXT.registerNotReceivedNoBody : p.kind === 'save' ? L.TEXT.notReceivedNoBody : L.TEXT.editNotReceivedNoBody; }
     } else {
       state.pending = null;
     }
@@ -845,9 +984,19 @@
       var res = d && d.result ? d.result : null;
       var parts = [];
       if (p.label) parts.push(p.label);
-      if (res && typeof res.remainingUnits === 'number') parts.push('残り ' + L.unitsText(res.remainingUnits));
+      if (p.kind === 'correct') {
+        if (res) parts.push(L.unitsText(res.beforeInitialUnits) + ' → ' + L.unitsText(res.initialUnits));
+      } else if (p.kind === 'edit') {
+        var names = L.changedLabels(res && res.changedFields);
+        if (parts.length > 0 && names.length > 0) parts[parts.length - 1] += ' ── ' + names.join('・');
+      } else if (res && typeof res.remainingUnits === 'number') parts.push('残り ' + L.unitsText(res.remainingUnits));
       if (parts.length > 0) text += '（' + parts.join('・') + '）';
-      if (p.rollId) delete state.drafts[p.rollId]; // 成功: 下書きを消す
+      if (p.rollId && p.kind !== 'edit') delete state.drafts[p.rollId]; // 成功: 下書きを消す（訂正は残量も変わりうるので、残量の下書きも作り直す。編集は残量を変えないので残す）
+      if (p.rollId && (p.kind === 'correct' || p.kind === 'edit')) { var okEd = rollEditOf(p.rollId); if (okEd) { var m = p.kind === 'correct' ? 'initial' : 'info'; okEd.keeps[m] = false; if (okEd.mode === m) okEd.mode = null; if (!okEd.keeps.initial && !okEd.keeps.info && okEd.mode === null) delete state.rollEdits[p.rollId]; } } // 訂正・編集の成功: その入力を閉じて消す（もう片方の残した入力は残す）
+    } else if (!state.pending && p.rollId && p.kind !== 'save') {
+      // 訂正・編集を手放した（失敗と決まった・受け付けられなかった など）: 入力はそのロールに残す（3-1）。開き直すと同じ値で開く
+      var keepEd = rollEditOf(p.rollId);
+      if (keepEd) keepEd.keeps[p.kind === 'correct' ? 'initial' : 'info'] = true;
     } else if (!state.pending && p.payload && p.rollId) {
       // 保存を手放した（失敗と決まった・受け付けられなかった など）: その保存の中身を、元のロールの下書きに戻す（C2-R9）
       state.drafts[p.rollId] = { adjusted: p.payload.remainingUnits, chosen: p.payload.saveType || null, reason: p.payload.reason || '', base: typeof p.base === 'number' ? p.base : null };
@@ -857,7 +1006,7 @@
       // そのロールを見ていない: 赤い知らせに出し、そのロールを開くまで消さない（C-2 の 1-2）。結果の欄は空にする
       // ロールが見つからない（NOT_FOUND）なら開けないので、ボタンは「一覧を読み直す」（C0 ④ の表）
       dropNotice(p.rollId); // 同じロールの前の知らせは新しい知らせに替える（ほかのロールの知らせは残す）
-      state.notices.push({ rollId: p.rollId, text: text + (p.label ? '（' + p.label + '）' : ''), gone: o.outcome === 'failed' && o.text === L.SAVE_FAILED_TEXT.NOT_FOUND }); // 保存の返事でも照会の答えでも同じ文で見分ける
+      state.notices.push({ rollId: p.rollId, text: text + (p.label ? '（' + p.label + '）' : ''), gone: o.outcome === 'failed' && L.isNotFoundText(p.kind, o.text) }); // 返事でも照会の答えでも同じ文で見分ける（種類ごとの「見つからない」の文）
       result('');
     } else {
       result(text); // 保存の結果は、読み込みの文とは別の欄に残す（AC-U-W-5・AC-U-Q-1）
@@ -1088,19 +1237,38 @@
     return { roll: d.roll, epoch: r.reply.epoch };
   }
 
+  // 送っていない（残す印の無い）訂正・編集の入力を閉じて捨てる。送って失敗と決まった・送る前に止めた入力は残す（3-1）。
+  // 呼ぶのは、別の画面・別のロールへ移ったと決まったとき（showView・openRoll）だけ。移り先を読めずに留まった・サインインし直して戻るときは捨てない（C3UI-R2-2）。
+  // keepId: そのロールの入力は捨てない（いま出すロール）
+  function dropUnsentRollEdits(keepId) {
+    Object.keys(state.rollEdits).forEach(function (id) {
+      if (id === keepId) return;
+      var ed = state.rollEdits[id];
+      if (ed.mode && !ed.keeps[ed.mode]) ed.mode = null;
+      if (!ed.mode && !ed.keeps.initial && !ed.keeps.info) delete state.rollEdits[id];
+    });
+  }
   // 未保存のまま離れるときの確かめ（AC-U-W-11）。読み取りを待つ間は編集を止めているので、確かめは移り始めに 1 回で足りる
   function leaveRollOk() {
     if (state.view === 'intake') return leaveIntakeOk(); // 入荷登録の入力の途中（AC-U-I-8）
     if (state.view !== 'roll' || !state.roll) return true;
-    if (!L.rollEditable(state.roll, state.rollEpoch)) return true; // 変えられないロール（削除待ちなど）では確かめない
     var id = state.roll.rollId;
     var dr = draftOf(id);
     if (!dr) return true;
-    if (state.pending && state.pending.rollId === id) return true; // このロールの保存は結果待ち（中身は保存の本文に残っている）
-    if (dr.adjusted === state.roll.remainingUnits) return true;
+    if (state.pending && state.pending.kind === 'save' && state.pending.rollId === id) return true; // このロールの残量の保存は結果待ち（中身は保存の本文に残っている）。訂正・編集の結果待ちでは、残量の調整は本文に無いので確かめる
+    // 未保存の残量の調整があるか（C3UI-R2-1）: いま送れるか（世代・状態）とは分けて、下書きで見る。
+    // 変えられるロールでは今の残量と比べる（下書きは開くたびに今の残量で作り直すので、違えば人が変えた）。
+    // 変えられない（要確認・削除待ち・世代なし）ロールでは下書きを作り直さないので、下書きを作ったときの残量と比べる（触っていない下書きでは確かめない）。
+    // 作ったときの残量が分からない下書き（失敗した保存から戻した形）は、比べられるものが無ければ確かめる
+    var known = typeof state.roll.remainingUnits === 'number';
+    var unsaved = L.rollEditable(state.roll, state.rollEpoch) ? dr.adjusted !== state.roll.remainingUnits
+      : typeof dr.base === 'number' ? dr.adjusted !== dr.base
+      : known ? dr.adjusted !== state.roll.remainingUnits : true;
+    if (!unsaved) return true;
     if (!window.confirm('保存していない変更があります。破棄して移りますか？')) return false;
-    // 破棄: 下書きを今の残量に戻して描き直す（移った先が読めなくても、古い入力で保存できないように）
-    state.drafts[id] = { adjusted: state.roll.remainingUnits, chosen: null, reason: '', base: state.roll.remainingUnits };
+    // 破棄: 下書きを今の残量に戻して描き直す（移った先が読めなくても、古い入力で保存できないように）。今の残量を読めなければ下書きを消す
+    if (known) state.drafts[id] = { adjusted: state.roll.remainingUnits, chosen: null, reason: '', base: state.roll.remainingUnits };
+    else delete state.drafts[id];
     renderRoll();
     return true;
   }
@@ -1143,7 +1311,7 @@
     var on = !!p && p.phase !== 'sending';
     show('pending-bar', on);
     if (!on) return;
-    setText('pending-text', '結果を確かめていない' + (p.kind === 'register' ? '入荷登録' : '保存') + 'があります' + (p.label && canAct() ? '（' + p.label + '）' : '') + (p.kind === 'save' && storeOk[p.operationId] === true ? '。このページを閉じても、次に同じアカウントで開いたときに確かめます。' : '。このページを閉じると確かめられなくなります。')); // 「閉じても確かめる」と言えるのは端末に残せるときだけ（C-2 の 1-3）
+    setText('pending-text', '結果を確かめていない' + L.writeNoun(p.kind) + 'があります' + (p.label && canAct() ? '（' + p.label + '）' : '') + (rollWrite(p.kind) && storeOk[p.operationId] === true ? '。このページを閉じても、次に同じアカウントで開いたときに確かめます。' : '。このページを閉じると確かめられなくなります。')); // 「閉じても確かめる」と言えるのは端末に残せるときだけ（C-2 の 1-3）
     $('check').disabled = p.inflight || !canAct(); // サインインが通るまで照会しない（区切り）
     show('pending-sending', p.inflight); // 押した瞬間の手ごたえ（AC-U-I-10）
     show('resend', p.phase === 'resendable' && !!p.payload);
@@ -1209,8 +1377,9 @@
   var storeDone = {}; // このページが手放した操作 ID（端末に残っていても、このページではもう取り込まない）
   var storeKeep = {}; // 手放したが結果は決まっていない操作 ID（キーを消さない ── 本文の無い保存が「届いていない・送り直せる」と答えられた）
   function storage() { try { return window.localStorage || null; } catch (e) { return null; } }
-  function storeValid(a) { return !!a && typeof a.sub === 'string' && typeof a.operationId === 'string' && L.OP_ID_PATTERN.test(a.operationId) && a.kind === 'save'; }
-  function storeItem(a) { return { sub: a.sub, operationId: a.operationId, kind: 'save', label: a.label || null, rollId: a.rollId || null }; }
+  // 残すのは、ロールを対象にする書き込み（残量の保存・入荷時長さの訂正・付帯情報の編集 ── C0 ③ 3-1 の「閉じられた」の行）。入力の値は残さない（AC-U-W-15）
+  function storeValid(a) { return !!a && typeof a.sub === 'string' && typeof a.operationId === 'string' && L.OP_ID_PATTERN.test(a.operationId) && rollWrite(a.kind); }
+  function storeItem(a) { return { sub: a.sub, operationId: a.operationId, kind: a.kind, label: a.label || null, rollId: a.rollId || null }; }
   function storeHas(st, id) { try { return st.getItem(STORE_PREFIX + id) !== null; } catch (e) { return null; } } // 読めなければ null
   function storeSync() {
     var st = storage();
@@ -1220,7 +1389,7 @@
     var mine = {}; // そのうち、このページが書くもの（端末から読んだものは書かない）
     state.aside.forEach(function (a) { if (a.kind === 'register') return; hold[a.operationId] = true; if (!a.fromStore) mine[a.operationId] = storeItem(a); });
     var p = state.pending;
-    if (p && p.kind === 'save' && p.transmitted !== false && p.sub) { hold[p.operationId] = true; if (!p.fromStore) mine[p.operationId] = storeItem(p); }
+    if (p && rollWrite(p.kind) && p.transmitted !== false && p.sub) { hold[p.operationId] = true; if (!p.fromStore) mine[p.operationId] = storeItem(p); }
     Object.keys(storeTracked).forEach(function (id) {
       if (hold[id]) return;
       storeDone[id] = true;
@@ -1269,7 +1438,7 @@
       if (storeDone[a.operationId] || (state.pending && state.pending.operationId === a.operationId)) return; // このページが手放した・いま待っている
       if (state.aside.some(function (x) { return x.operationId === a.operationId; })) return;
       storeTracked[a.operationId] = 'loaded'; // 読んだ項目は書き戻さず、このページが照会して結果が決まったら消す
-      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: 'save', label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, fromStore: true });
+      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: a.kind, label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, fromStore: true });
     });
   }
 
@@ -1809,6 +1978,21 @@
     $('fabric-history').addEventListener('click', function () { loadHistory('fabric'); });
     $('check').addEventListener('click', function () { checkResult(); });
     $('resend').addEventListener('click', resend);
+    // 入荷時長さの訂正・付帯情報の編集（C0 ④）
+    $('corr-open').addEventListener('click', function () { openRollEdit('initial'); });
+    $('info-open').addEventListener('click', function () { openRollEdit('info'); });
+    $('corr-cancel').addEventListener('click', closeRollEdit);
+    $('info-cancel').addEventListener('click', closeRollEdit);
+    $('corr-send').addEventListener('click', function () { sendRollEdit('initial'); });
+    $('info-send').addEventListener('click', function () { sendRollEdit('info'); });
+    [['corr-reason', 'reason:initial'], ['info-reason', 'reason:info'], ['info-date', 'receivedDate'], ['info-supplier', 'supplier'], ['info-project', 'projectNo'], ['info-note', 'note']].forEach(function (x) {
+      $(x[0]).addEventListener('input', function (e) {
+        var roll = state.roll; var ed = roll ? rollEditOf(roll.rollId) : null;
+        if (!ed || rollEditLocked(roll)) return;
+        if (x[1].indexOf('reason:') === 0) ed.reasons[x[1].slice(7)] = e.target.value; else ed.info[x[1]] = e.target.value;
+        renderRoll();
+      });
+    });
     $('pending-open').addEventListener('click', function () { var p = state.pending; if (!p) return; if (p.rollId) openRoll(p.rollId); else if (p.fabricId) openFabric(p.fabricId); });
     // 入荷登録（AC-U-I-*）
     $('fabric-intake').addEventListener('click', openIntake);
