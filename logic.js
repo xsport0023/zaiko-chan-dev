@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2c2-1'; // 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s2c2-2'; // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -422,6 +422,53 @@
     if (r.status === 'needs_review') return r.remainingUnits === null;
     return finiteNumber(r.remainingUnits);
   }
+  /**
+   * 保存の成功の返事に添えたロールの中身で、生地の前に読んだ中身のそのロールの行を差し替える（AC-U-W-5 第13版・対応表 §15）。
+   * 差し替えられないときは null（呼ぶ側は前に読んだ中身を捨てたままにする）。data は変えない（組み直した写しを返す）。
+   *  - 前に読んだ中身の形が正しく、生地の ID が合い、確認中でない（確認中なら行と数える行が合わない ── 決まり 4）
+   *  - 返事のロールの生地が同じで、前に読んだ中身にその行があり、行の更新番号（有限の数）より返事の更新番号が大きい（決まり 2・3）
+   *  - 返事の状態が in_use・unused なら行を差し替え、delete_wait なら行を外して削除待ちの本数（数のときだけ）に 1 足す。ほかは null（決まり 4）
+   *  - 集計は残った行から受け口（10_read.gs の fabricSummary_）と同じ式で計算し直す: 合計・本数・使いかけ（inUse）・未使用（unused）。並びは変えない（決まり 5）
+   *  - 組み直した中身が fabricDataComplete を通らなければ null（決まり 8）
+   * ★ 受け口の生地の数え方を変えるときは、ここも直す（AC-U-W-5 第13版）。★ inUse の並びは行の並び（受け口はシートの並び ── 画面は inUse を出さない）
+   */
+  function patchFabricMemo(data, roll, fabricId) {
+    if (!fabricDataComplete(data, fabricId) || data.fabric.checking !== false) return null;
+    if (!roll || roll.fabricId !== fabricId || !finiteNumber(roll.version)) return null;
+    var idx = -1;
+    data.rolls.forEach(function (r, i) { if (r.rollId === roll.rollId) idx = i; });
+    if (idx < 0) return null;
+    var row = data.rolls[idx];
+    if (!finiteNumber(row.version) || !(roll.version > row.version)) return null;
+    if (!data.rolls.every(function (r) { return r.status === 'in_use' || r.status === 'unused'; })) return null; // 確認中でなければ並ぶ行だけ（念のため）
+    var rows = data.rolls.slice();
+    var fabric = {};
+    Object.keys(data.fabric).forEach(function (k) { fabric[k] = data.fabric[k]; });
+    if (roll.status === 'in_use' || roll.status === 'unused') {
+      if (!finiteNumber(roll.remainingUnits)) return null;
+      var nr = {};
+      Object.keys(row).forEach(function (k) { nr[k] = row[k]; });
+      nr.remainingUnits = roll.remainingUnits; nr.status = roll.status; nr.version = roll.version;
+      rows[idx] = nr;
+    } else if (roll.status === 'delete_wait') {
+      if (!finiteNumber(fabric.deleteWaitCount)) return null;
+      rows.splice(idx, 1);
+      fabric.deleteWaitCount = fabric.deleteWaitCount + 1;
+    } else {
+      return null;
+    }
+    var total = 0, inUse = [], unusedCount = 0, unusedUnits = 0;
+    rows.forEach(function (r) {
+      total += r.remainingUnits;
+      if (r.status === 'in_use') inUse.push({ rollLabel: r.rollLabel, units: r.remainingUnits });
+      else { unusedCount++; unusedUnits += r.remainingUnits; }
+    });
+    fabric.totalUnits = total; fabric.count = rows.length; fabric.inUse = inUse; fabric.unused = { count: unusedCount, units: unusedUnits };
+    var out = {};
+    Object.keys(data).forEach(function (k) { out[k] = data[k]; });
+    out.fabric = fabric; out.rolls = rows;
+    return fabricDataComplete(out, fabricId) ? out : null;
+  }
   function listDataComplete(d) {
     return !!d && Array.isArray(d.fabrics) && d.fabrics.every(fabricSummaryComplete);
   }
@@ -772,7 +819,7 @@
 
 
   return {
-    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, rollIdentified: rollIdentified, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete,
+    promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, rollIdentified: rollIdentified, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete, patchFabricMemo: patchFabricMemo,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED, REGISTER_FAILED: REGISTER_FAILED, REGISTER_FAILED_TEXT: REGISTER_FAILED_TEXT,
     validRegisterResult: validRegisterResult, registerOutcome: registerOutcome, lengthOk: lengthOk,

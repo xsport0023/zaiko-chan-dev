@@ -82,7 +82,7 @@
     noAutoPrompt: false, // 「別のアカウントに替える」を押してから・本人の拒否を受けてから、次にサインインが通るまで、自動のサインインを試さない（AC-U-S-6・UI-R2-4）
     afterSave: null, // 保存を送って戻った生地の ID（保存の結果が出たら、その生地の詳細を読み直す ── 2-4）
     resultSeq: 0, // 結果の欄を書き換えた回（成功の文を 4 秒で消すとき、あとで書き換えていれば消さない）
-    hist: { seq: 0, target: null }, // 履歴の読み取りの番号（いちばん新しいものだけを出す）と、待っている先（'roll:R1' など）
+    hist: { seq: 0, target: null, gen: null }, // 履歴の読み取りの番号（いちばん新しいものだけを出す）と、待っている先（'roll:R1' など）と、送った区切り
     histShown: null, // 出している履歴の先（'roll:R1' ・ 'fabric:F1'）
   };
 
@@ -268,6 +268,10 @@
   // ---- 画面の切り替え ----
   var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake'];
   function showView(name) {
+    // 履歴を押した画面（ロール詳細・生地詳細）から別の種類の画面へ移った: 待っている履歴の返事も、出している履歴（読めなかった文を含む）も使わない
+    // （AC-U-H-1 ── Codex tg-s2c2-ui2 第1巡 UI2-R1-1）。同じ種類の画面の描き直しでは保つ（別のロール・別の生地へ移ったときは、描くところで消す）
+    var hk = state.hist.target || state.histShown;
+    if (hk && hk.slice(0, hk.indexOf(':')) !== name) clearHistory();
     state.view = name;
     setCacheMark(null); // 画面を出し直した: 前に読んだ中身を出すときは、出したあとで印を付け直す
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
@@ -524,7 +528,7 @@
       setText('fabric-title', textOf(f.fabricName) + '（' + textOf(f.fabricCode) + '）');
       var dw = L.deleteWaitText(f); // 削除待ちの本数（読むだけ ── C0 ③ 3-3）
       setText('fabric-summary', L.fabricSummaryText(f) + (dw ? '　' + dw : ''));
-      if (state.histShown !== 'fabric:' + fabricId) clearHistory(); // 別の生地を出した: 前の履歴を消す
+      if (state.histShown !== 'fabric:' + fabricId && !histLoading('fabric:' + fabricId)) clearHistory(); // 別の生地を出した: 前の履歴を消す（同じ生地の履歴を読んでいる途中なら消さない ── C3 の U-2）
       var list = $('roll-list');
       clear(list);
       (d.rolls || []).forEach(function (roll) {
@@ -563,7 +567,7 @@
       var d = dataOf(r) || {};
       if (L.rollDetailComplete(d.roll, rollId)) memoPut('roll', rollId, d.roll);
       dropNotice(rollId); // 失敗の知らせは、そのロールを開いたら消す（1-2）
-      if (state.histShown !== 'roll:' + rollId) clearHistory();
+      if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 同じロールの履歴を読んでいる途中なら消さない（C3 の U-2）
       state.rollId = rollId;
       state.roll = d.roll || null;
       // 世代は表示中のデータと組にして持つ。AC-U-R-4 の欄がそろわない中身では保存を始めない（印の有無によらない ── 書き込みのあとの読み直しも同じ。Codex tg-s2c2-ui-v2 第2巡 UI-V2-R2-2 の同じ形）
@@ -587,7 +591,7 @@
       return true;
     }, { entry: memoGet('roll', rollId), show: function (roll, at) {
       // 前に読んだ中身は世代を外して出す（保存の欄を出さない ── AC-U-C-3）。下書きは触らない（新しく読めたら今のとおり出す）
-      if (state.histShown !== 'roll:' + rollId) clearHistory(); // 別のロールの履歴を出したままにしない
+      if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 別のロールの履歴を出したままにしない（同じロールの履歴を読んでいる途中なら消さない ── C3 の U-2）
       state.rollId = rollId; state.roll = roll; state.rollEpoch = undefined;
       state.shownAt.roll = { id: rollId, at: at };
       if (roll.fabricId) state.fabricId = roll.fabricId;
@@ -869,9 +873,10 @@
     // ① だけをここで決める（添えた中身で表示を新しくし、読み直さない）。② ③ は、そのロールを当たる先に入れて refreshAfterWrite の表で決める
     // （一覧・生地と同じ印・読み取りの送り直し・送れないときの返事の無効化・新しい返事の形の確かめ ── Codex tg-s2c2-ui-v2 第2巡 UI-V2-R2-1・R2-2）
     var staleRoll = null;
+    var got = null;
     if (changed !== null && p.rollId) {
       var shownR = !!state.roll && state.roll.rollId === p.rollId;
-      var got = o.outcome === 'success' ? savedRoll(r, p.rollId) : null; // 返事に添えたロールの中身と世代（AC-W1-10・AC-C-4）。成功の返事だけにある
+      got = o.outcome === 'success' ? savedRoll(r, p.rollId) : null; // 返事に添えたロールの中身と世代（AC-W1-10・AC-C-4）。成功の返事だけにある
       if (got) memoPut('roll', p.rollId, got.roll);
       if (got && shownR && state.view === 'roll' && !state.navLoading && devStaleRoll !== p.rollId) {
         // ①: 表示中のロールを、添えた中身で新しくする。読み直さない（AC-U-W-5 第9版）。下書きは新しい残量で作り直す（openRoll と同じ）
@@ -885,7 +890,14 @@
         staleRoll = p.rollId;
       }
     }
+    // 生地の前に読んだ中身の行の差し替え（AC-U-W-5 第13版・対応表 §15）: 捨てる前の中身を持っておき、refreshAfterWrite が捨てたあとで、
+    // 添えた中身で組み直せたときだけ入れ直す（時刻は前に読んだときのまま ── 決まり 7）。添わない成功・照会の成功・'*' では入れ直さない（決まり 1・2）
+    var memoBefore = got && state.pending !== p && changed !== null && changed !== '*' ? memoGet('fabric', changed) : null;
     if (state.pending !== p) refreshAfterWrite(changed, changed !== null ? p.rollId : null, staleRoll); // 確定したときだけ（結果が分からない・送り直せる間は約束を残す ── §11.1）
+    if (memoBefore && !memoGet('fabric', changed)) {
+      var patched = L.patchFabricMemo(memoBefore.data, got.roll, changed);
+      if (patched) state.memo.fabric[changed] = { data: patched, at: memoBefore.at };
+    }
     nextAside(); // 同じ本人の残した保存がまだあれば、次を照会する（UI-R2-2）
     renderAll();
   }
@@ -1262,6 +1274,9 @@
   }
 
   // ---- 履歴の表示（C0 ③ 3-4 ── 見たいときだけ読む） ----
+  // その先の履歴を、いまの区切りの中で読んでいる途中か（C3 の U-2: 前に読んだ中身を出したあとの読み直しで、押したばかりの履歴を消さない。
+  // 区切りの前に送った読み取りは、返事が効かないので途中に数えない ── 「履歴を読んでいます…」を残さない）
+  function histLoading(key) { return state.hist.target === key && state.hist.gen === state.gen; }
   function clearHistory() {
     state.hist.seq += 1; // 待っている履歴の返事を出さない
     state.hist.target = null;
@@ -1279,6 +1294,7 @@
     clearHistory();
     var seq = state.hist.seq;
     state.hist.target = where + ':' + id;
+    state.hist.gen = state.gen;
     var noteId = where + '-history-note';
     setText(noteId, '履歴を読んでいます…'); show(noteId, true); // 押した手ごたえ（C0 ③ 3-2）
     var body = where === 'roll' ? { kind: 'getHistory', rollId: id } : { kind: 'getHistory', fabricId: id };
@@ -1293,6 +1309,8 @@
       if (o.kind !== 'ok' || !L.historyDataComplete(d)) {
         var o2 = o.kind !== 'ok' ? o : L.readOutcome('unexpected');
         setText(noteId, '履歴を読めませんでした。' + o2.text);
+        state.hist.target = null; // 読み終えた（途中ではない）
+        state.histShown = where + ':' + id; // 読めなかった文も、その詳細の履歴として出している（同じ詳細の描き直しで消さない ── Codex tg-s2c2-ui2 第1巡 UI2-R1-2）
         if (o2.kind === 'expired' || o2.kind === 'reauth') needSignin(o2.text);
         renderAll();
         return false;
@@ -1303,6 +1321,7 @@
       setText(noteId, notes.join('。'));
       show(noteId, notes.length > 0);
       state.histShown = where + ':' + id;
+      state.hist.target = null; // 読み終えた（出した印は histShown）
       renderAll();
       return true;
     });
