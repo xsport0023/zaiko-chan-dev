@@ -166,6 +166,16 @@
     <button type="button" id="roll-history">履歴を見る</button>
     <p id="roll-history-note" class="muted" hidden></p>
     <ul id="roll-history-list" class="hist"></ul>
+    <button type="button" id="roll-history-more" hidden>もっと見る</button>
+    <div id="restore-form" hidden>
+      <h3>この変更の前へ戻す</h3>
+      <p id="restore-loading" class="muted" hidden>確かめています…</p>
+      <ul id="restore-lines"></ul>
+      <p id="restore-problem" class="msg" style="white-space:pre-line" hidden></p>
+      <p id="restore-reason-row" hidden><label for="restore-reason" id="restore-reason-label">理由（任意・500 字まで）</label><br><textarea id="restore-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <button type="button" id="restore-cancel">やめる</button>
+      <button type="button" id="restore-send" hidden>戻す</button>
+    </div>
   </section>
 
   <section id="view-admin" hidden>
@@ -174,6 +184,16 @@
     <p id="admin-unjudged" hidden></p>
     <p id="admin-empty" hidden>確かめが要る操作はありません。</p>
     <ul id="admin-list" class="rows"></ul>
+    <h3>要確認の印（不自然な繰り返し）</h3>
+    <p id="flag-note" class="muted" hidden></p>
+    <ul id="flag-list" class="rows"></ul>
+    <button type="button" id="flag-more" hidden>もっと見る</button>
+    <div id="flag-form" hidden>
+      <p id="flag-target"></p>
+      <p><label for="flag-memo">メモ（任意・500 字まで）</label><br><textarea id="flag-memo" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <button type="button" id="flag-cancel">やめる</button>
+      <button type="button" id="flag-send">確認済みにする</button>
+    </div>
   </section>
 
   <section id="dev" hidden>

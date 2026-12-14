@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s2c3-1'; // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s3b-1'; // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -41,6 +41,10 @@
   // 入荷時長さの訂正・付帯情報の編集で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 2 の補遺 第2部 §15.4。C0 ③ 3-1）
   var CORRECT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'CORRECTION_NOT_ALLOWED', 'OUT_OF_RANGE', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
   var EDIT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'VERSION_CONFLICT', 'BAD_DATE', 'TOO_LONG', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  // 復元・確認済みにするで「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 3 の補遺 §10.1・§10.2）。
+  // ★ 確認済みにするの FORBIDDEN_ROLE は受け口が行を作らずに断る（§2.0 の 3b）が、送り直しても同じなので、失敗と決まった形で出す（文は「管理者だけができます」）
+  var RESTORE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'RETIRED', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'NOT_RESTORABLE', 'PREVIEW_STALE', 'RESTORE_DELETE_WAIT', 'RESTORE_CROSSES_OTHERS', 'RESTORE_TOO_MANY', 'RESTORE_TOO_OLD', 'EXCEEDS_INITIAL', 'NO_CHANGE', 'REASON_REQUIRED', 'TOO_LARGE', 'REASON_TOO_LONG', 'TOO_MANY_ROWS', 'STOPPED_NO_EFFECT'];
+  var RESOLVE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'NO_CHANGE', 'TOO_LARGE', 'NOTE_TOO_LONG', 'STOPPED_NO_EFFECT'];
   // ★ STOPPED_NO_EFFECT は、持ち主が「途中で止まり、何もしなかった」と片づけた操作（受け口 06_ops.gs の resultOf_ ── 種類を問わず返す）。保存・入荷登録と同じく失敗と決まった
   // ★ FORBIDDEN_ROLE（保存の業務の確かめ ── 08_w1.gs）と STOPPED_NO_EFFECT（持ち主が「途中で止まり、何もしなかった」と片づけた操作の再送 ── README）は、基準の AC-U-W-6 の列に無いが、受け口が failed の行の結果として返すので同じ扱いにした
 
@@ -79,6 +83,50 @@
     infoEdited: '付帯情報を直しました',
     editUnknown: '付帯情報を直せたかどうか分かりません。「結果を確かめる」を押してください',
     editNotReceivedNoBody: '届いていません。もう一度、入力して直してください',
+    restored: '戻しました',
+    restoreUnknown: '戻せたかどうか分かりません。「結果を確かめる」を押してください',
+    resolved: '確認済みにしました',
+    resolveUnknown: '確認済みにできたかどうか分かりません。「結果を確かめる」を押してください',
+    asideNotReceivedNoBody: '届いていませんでした。改めて操作してください', // 端末・退避から戻した復元・確認済みにする（本文を持たない ── §14 の 7 の補い）
+    restoreUnavailable: 'いまは戻す操作を使えません',
+  };
+  // 復元の失敗と決まった理由（段 3 の補遺 §10.1。次の動き ── 理由の欄へ戻る・プレビューを読み直す・履歴を読み直す ── は app.js が符号で決める）
+  var RESTORE_FAILED_TEXT = {
+    FORBIDDEN_ROLE: 'この操作はできません',
+    NOT_FOUND: 'ロールか、選んだ履歴の行が見つかりません',
+    DATA_CONFLICT: 'データに食い違いがあります。管理者に知らせてください',
+    RETIRED: '廃棄・取消のロールです',
+    NEEDS_STOCKTAKE: '棚卸しが要るロールです',
+    VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
+    NOT_RESTORABLE: 'この行の前へは戻せません',
+    PREVIEW_STALE: '確かめたあとに中身が変わりました。もう一度確かめてください',
+    RESTORE_DELETE_WAIT: '0 m のロールを戻すのは管理者です',
+    RESTORE_CROSSES_OTHERS: 'ほかの人の変更をまたぐので、管理者に頼んでください',
+    RESTORE_TOO_MANY: '戻せる範囲を過ぎています',
+    RESTORE_TOO_OLD: '戻せる範囲を過ぎています',
+    EXCEEDS_INITIAL: '戻す先が今の入荷時長さを超えます。先に入荷時長さを直してください',
+    NO_CHANGE: '今と同じ残量です',
+    REASON_REQUIRED: '理由を書いてください（ほかの人の変更をまたぐため）',
+    TOO_LARGE: '保存する内容の全体が上限を超えました。理由を短くしても超えるので、管理者に設定（予定の大きさの上限）の確認を頼んでください',
+    REASON_TOO_LONG: '理由が長すぎて保存できません。短くしてください',
+    TOO_MANY_ROWS: '変更が多すぎて戻せません',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+  var RESOLVE_FAILED_TEXT = {
+    FORBIDDEN_ROLE: '管理者だけができます',
+    NOT_FOUND: '印が見つからないか、食い違いがあります',
+    DATA_CONFLICT: '印が見つからないか、食い違いがあります',
+    NO_CHANGE: 'すでに確認済みです',
+    TOO_LARGE: '保存する内容の全体が上限を超えました。管理者に設定（予定の大きさの上限）の確認を頼んでください',
+    NOTE_TOO_LONG: 'メモが長すぎて保存できません。短くしてください',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+  // 履歴・プレビューの「戻せない」理由の記号（受け口 16_restore.gs ── 段 3 の補遺 §10.3。notFound は受け入れの基準 §1 で足した記号）
+  var NOT_RESTORABLE_TEXT = {
+    forbiddenRole: '戻せない役割です', checking: '確かめ中の操作があります', held: '確かめの要る操作があります', pending: 'このロールは確かめ中です',
+    retired: '廃棄・取消のロールです', needsStocktake: '棚卸しが要るロールです', dataConflict: 'データに食い違いがあります', notRemaining: '残量の変更ではありません',
+    deleteWait: '0 m のロールを戻すのは管理者です', crossesOthers: 'ほかの人の変更をまたぎます', tooMany: '戻せる範囲を過ぎています', tooOld: '戻せる範囲を過ぎています',
+    exceedsInitial: '今の入荷時長さを超えます', noChange: '今と同じ残量です', tooManyRows: '変更が多すぎます', notFound: 'ロールが見つかりません',
   };
   // 入荷時長さの訂正・付帯情報の編集の失敗と決まった理由（C0 ③ 3-1。理由を出し、入力をそのロールに残す）
   var CORRECT_FAILED_TEXT = {
@@ -192,6 +240,26 @@
     if (Array.isArray(e.fields) && (e.fields.length !== cf.length || !e.fields.every(function (c) { return own(seen, c); }))) return false;
     return true;
   }
+  /**
+   * 復元の結果の形（受け口 16_restore.gs: { code: 'OK', rollId, version, beforeUnits, remainingUnits, historyId, restoredFromHistoryId }）。
+   * expect: 送った操作の { rollId, targetHistoryId }（分からない欄は null ── 端末・前の本人から戻した操作）。食い違えば成功の形ではない
+   */
+  function validRestoreResult(r, expect) {
+    if (!r || typeof r !== 'object' || r.code !== 'OK') return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !nonNegInt(r.version) || typeof r.historyId !== 'string' || r.historyId === '') return false;
+    if (!nonNegInt(r.beforeUnits) || !nonNegInt(r.remainingUnits) || r.beforeUnits === r.remainingUnits) return false; // 受け口は今と同じ残量へは戻さない（NO_CHANGE）
+    if (typeof r.restoredFromHistoryId !== 'string' || r.restoredFromHistoryId === '') return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.rollId === 'string' && r.rollId !== e.rollId) return false;
+    if (typeof e.targetHistoryId === 'string' && r.restoredFromHistoryId !== e.targetHistoryId) return false;
+    return true;
+  }
+  /** 確認済みにするの結果の形（{ code: 'OK', flagId }）。expect: { flagId }（分からなければ null） */
+  function validResolveResult(r, expect) {
+    if (!r || typeof r !== 'object' || r.code !== 'OK' || typeof r.flagId !== 'string' || r.flagId === '') return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    return !(typeof e.flagId === 'string' && r.flagId !== e.flagId);
+  }
   /** 確かめられないときの文（AC-U-Q-5 第3版）: 受け口が adminNotified を真で返したときだけ「知らせました」。 */
   function unverifiableText(data) {
     return data && typeof data === 'object' && data.adminNotified === true ? T.unverifiableNotified : T.unverifiable;
@@ -265,6 +333,8 @@
     register: { valid: validRegisterResult, failed: REGISTER_FAILED, failedText: REGISTER_FAILED_TEXT, ok: T.registered, unknown: T.registerUnknown, failedDefault: '登録できませんでした', noun: '入荷登録' },
     correct: { valid: validCorrectResult, failed: CORRECT_FAILED, failedText: CORRECT_FAILED_TEXT, ok: T.corrected, unknown: T.correctUnknown, failedDefault: '直せませんでした', noun: '入荷時長さの訂正' },
     edit: { valid: validEditResult, failed: EDIT_FAILED, failedText: EDIT_FAILED_TEXT, ok: T.infoEdited, unknown: T.editUnknown, failedDefault: '直せませんでした', noun: '付帯情報の編集' },
+    restore: { valid: validRestoreResult, failed: RESTORE_FAILED, failedText: RESTORE_FAILED_TEXT, ok: T.restored, unknown: T.restoreUnknown, failedDefault: '戻せませんでした', noun: '復元' },
+    resolve: { valid: validResolveResult, failed: RESOLVE_FAILED, failedText: RESOLVE_FAILED_TEXT, ok: T.resolved, unknown: T.resolveUnknown, failedDefault: '確認済みにできませんでした', noun: '印の確認' },
   };
   // 種類を渡さない呼び方（undefined）は残量の保存（開発用の道具の 2 か所 ── 保存だけを送る）。端末・前の本人から戻す操作は、4 つの種類のほかを落としてから渡す（app.js の storeValid・takeAside）
   // 種類を明示したのに知らない（4 つのどれでもない）ときは保存に倒さない: 成功の形も失敗の符号も持たず、答えは「結果が分からない」（C0 3-2）
@@ -796,7 +866,7 @@
   /** 生地の詳細に出す削除待ちの本数（C0 ③ 3-3。読むだけ。0 本・数でないときは空）。 */
   function deleteWaitText(f) {
     if (!f || f.checking || typeof f.deleteWaitCount !== 'number' || !(f.deleteWaitCount > 0)) return '';
-    return '0 m（削除待ち）' + String(f.deleteWaitCount) + ' 本 ── 戻すのは管理者（段 3 の復元）';
+    return '0 m（削除待ち）' + String(f.deleteWaitCount) + ' 本 ── 戻すのは管理者（履歴から）';
   }
   /**
    * 保存ボタンの文（C0 ② 2-3 ── D-2）。減らすときは選んだ種別（既定は使用）、増やすときは訂正。押す前に種別が目に入るように。
@@ -812,9 +882,9 @@
   }
   /** 0 m で保存するときに確かめる文（C0 ③ 3-3）。0 m でなければ null。 */
   function zeroConfirmText(adjusted) {
-    return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 段 3 の復元）。0 m で保存しますか？' : null;
+    return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 履歴から）。0 m で保存しますか？' : null;
   }
-  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更' };
+  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
   var COL_LABEL = { received_date: '入荷日', supplier: '仕入先', project_no: '案件番号', note: '備考', initial_length_units: '入荷時長さ' };
   /**
@@ -858,6 +928,13 @@
       var names = INFO_COLS.filter(function (c) { return own(cf, c); }).map(function (c) { return COL_LABEL[c]; });
       if (names.length > 0) extra = '変えた欄: ' + names.join('・');
     }
+    // 復元の行の参照先（段 3 の補遺 §8.1・§8.4 ── occurredAt・missing・invalid の 3 つ。moved は段 6）
+    if (it.operationType === 'restore' && it.restoredFrom && typeof it.restoredFrom === 'object') {
+      var rf = it.restoredFrom;
+      var rm = typeof rf.occurredAt === 'string' ? /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(rf.occurredAt) : null;
+      extra = rm ? Number(rm[1]) + '月' + Number(rm[2]) + '日 ' + rm[3] + ':' + rm[4] + ' の変更の前へ'
+        : rf.missing === true ? '元の行が見つかりません' : rf.invalid === true ? '元の行が食い違っています' : '';
+    }
     var parts = [when];
     if (withLabel && it.rollLabel !== undefined && it.rollLabel !== null && it.rollLabel !== '') parts.push(String(it.rollLabel));
     parts.push(type, extra, nums, String(it.actorName === undefined || it.actorName === null ? '' : it.actorName));
@@ -875,7 +952,102 @@
   }
   /** 履歴の返事が画面に出せる形か（items が並び）。 */
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
-  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集' };
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み' };
+
+  // ---- 復元・要確認の印（段 3 の補遺 §8.1〜§8.4・§10） ----
+  /** 履歴・プレビューの「戻せない」理由の文。restoreWindow: 履歴の返事の窓（tooMany・tooOld で値を添える）。知らない記号は「戻せません」 */
+  function notRestorableText(sym, win) {
+    var t = own(NOT_RESTORABLE_TEXT, sym) ? NOT_RESTORABLE_TEXT[sym] : '戻せません';
+    if ((sym === 'tooMany' || sym === 'tooOld') && win) t += '（' + restoreWindowText(win) + '）';
+    return t;
+  }
+  /** 戻せる範囲の文（現場「直近 ◯ 日・◯ 回」・管理者「直近 ◯ 日」）。形が違えば空 */
+  function restoreWindowText(win) {
+    if (!win || typeof win !== 'object' || !nonNegInt(win.days)) return '';
+    return '直近 ' + win.days + ' 日' + (nonNegInt(win.count) ? '・' + win.count + ' 回' : '');
+  }
+  /** 復元の失敗の文。範囲を過ぎた符号には窓の値を添える（§10.1） */
+  function restoreFailedText(code, win) {
+    var t = own(RESTORE_FAILED_TEXT, code) ? RESTORE_FAILED_TEXT[code] : '戻せませんでした';
+    if ((code === 'RESTORE_TOO_MANY' || code === 'RESTORE_TOO_OLD') && restoreWindowText(win)) t += '（' + restoreWindowText(win) + '）';
+    return t;
+  }
+  /** 復元の失敗のあとの動き（§10.1）: reason（理由の欄へ戻る）・preview（プレビューを読み直す）・history（履歴を読み直す）・roll（ロールと履歴を読み直す）・none */
+  function restoreFollowUp(code) {
+    if (code === 'REASON_REQUIRED' || code === 'REASON_TOO_LONG') return 'reason';
+    if (code === 'PREVIEW_STALE' || code === 'STALE_OPERATION') return 'preview';
+    if (code === 'RESTORE_TOO_MANY' || code === 'RESTORE_TOO_OLD' || code === 'NO_CHANGE') return 'history';
+    if (code === 'RETIRED' || code === 'NEEDS_STOCKTAKE' || code === 'NOT_RESTORABLE' || code === 'NOT_FOUND' || code === 'VERSION_CONFLICT' || code === 'TOO_MANY_ROWS' || code === 'BAD_REQUEST') return 'roll';
+    return 'none';
+  }
+  function hmText(at) {
+    var m = typeof at === 'string' ? /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(at) : null;
+    return m ? Number(m[1]) + '/' + Number(m[2]) + ' ' + m[3] + ':' + m[4] : '';
+  }
+  /** プレビューの返事（§8.3）が画面に出せる形か。中身を返さない形（restorable: false と記号だけ）も通す */
+  function previewDataValid(d) {
+    if (!d || typeof d !== 'object' || typeof d.restorable !== 'boolean') return false;
+    if (d.epoch === undefined && d.version === undefined) return d.restorable === false && typeof d.notRestorable === 'string'; // 中身を返さない（§8.3 の 1〜4）
+    if (!nonNegInt(d.epoch) || !nonNegInt(d.version) || !nonNegInt(d.currentUnits) || !nonNegInt(d.targetUnits) || !Array.isArray(d.rows) || d.rows.length < 1) return false;
+    if (typeof d.crossesOthers !== 'boolean' || typeof d.reasonRequired !== 'boolean' || ['start', 'clear', 'none'].indexOf(d.deleteWaitChange) < 0) return false;
+    if (d.restorable) return typeof d.previewDigest === 'string' && /^[0-9a-f]{64}$/.test(d.previewDigest);
+    return typeof d.notRestorable === 'string';
+  }
+  /** プレビューの行（§8.3 ── 今 → 戻したあと・取り消す行・削除待ちの変わり・ほかの人をまたぐか） */
+  function previewLines(d) {
+    if (!d || d.epoch === undefined) return [];
+    var out = ['残量 ' + unitsText(d.currentUnits) + ' → ' + unitsText(d.targetUnits) + ' に戻します'];
+    out.push('取り消す変更（' + d.rows.length + ' 件。履歴は消さず「復元」の行を足します）:');
+    d.rows.forEach(function (r) {
+      var type = own(HIST_TYPE, r.operationType) ? HIST_TYPE[r.operationType] : String(r.operationType || '');
+      var nums = typeof r.afterUnits === 'number' ? (typeof r.beforeUnits === 'number' ? unitsText(r.beforeUnits) : '—') + ' → ' + unitsText(r.afterUnits) : '';
+      out.push('・' + [hmText(r.occurredAt), type, nums, String(r.actorName === undefined || r.actorName === null ? '' : r.actorName) + (r.mine === true ? '（自分）' : '')].filter(function (x) { return x !== ''; }).join('　'));
+    });
+    if (d.deleteWaitChange === 'start') out.push('0 m になり、削除待ちになります');
+    if (d.deleteWaitChange === 'clear') out.push('削除待ちが外れ、一覧に戻ります');
+    if (d.crossesOthers) out.push('ほかの人の変更をまたぎます' + (d.reasonRequired ? '（理由が要ります）' : ''));
+    return out;
+  }
+  /** 復元の本文（§3.1）。理由は空なら送らない */
+  function restorePayload(operationId, rollId, d, targetHistoryId, reason) {
+    var b = { kind: 'restoreRemaining', operationId: operationId, rollId: rollId, version: d.version, targetHistoryId: targetHistoryId, previewDigest: d.previewDigest };
+    if (typeof reason === 'string' && reason !== '') b.reason = reason;
+    return b;
+  }
+  /** 理由が送れるか（理由が要るときは空白だけでない・500 字まで） */
+  function restoreReasonOk(reason, required) {
+    if (!reasonOk(reason)) return false;
+    return !required || String(reason).trim() !== '';
+  }
+  /** 印の一覧の返事（§8.2）が画面に出せる形か */
+  function flagsDataValid(d) { return !!d && Array.isArray(d.flags) && typeof d.more === 'boolean'; }
+  var FLAG_RULE = { rapid: '短い間の連続保存', back_and_forth: '行って戻る' };
+  /** 印の 1 行（§8.2・§10.3）。返す: 文の並び（1 行目に種類・人・ロール、続けて元の履歴） */
+  function flagLines(f) {
+    if (!f || typeof f !== 'object') return [];
+    var who = f.actorName === null || f.actorName === undefined ? '（不明）' : String(f.actorName);
+    var roll = f.rollMissing === true ? 'ロールが見つかりません' : [f.fabricName, f.rollLabel].filter(function (x) { return typeof x === 'string' && x !== ''; }).join(' ');
+    var head = [hmText(f.createdAt) || '日時を読めません', own(FLAG_RULE, f.rule) ? FLAG_RULE[f.rule] : String(f.rule), who, roll].filter(function (x) { return x !== ''; }).join('　');
+    if (f.creating === true) head += '　作り途中 ── 確かめの要る操作の一覧を見てください';
+    else if (f.resolving === true) head += '　確認中';
+    var out = [head];
+    if (f.historyUnreadable === true) out.push('元の履歴が読めません');
+    (Array.isArray(f.history) ? f.history : []).forEach(function (h) {
+      var type = own(HIST_TYPE, h.operationType) ? HIST_TYPE[h.operationType] : String(h.operationType || '');
+      var nums = typeof h.afterUnits === 'number' ? (typeof h.beforeUnits === 'number' ? unitsText(h.beforeUnits) : '—') + ' → ' + unitsText(h.afterUnits) : '';
+      out.push('・' + [hmText(h.occurredAt), type, nums].filter(function (x) { return x !== ''; }).join('　'));
+    });
+    if (nonNegInt(f.historyMissing) && f.historyMissing > 0) out.push('元の履歴が ' + f.historyMissing + ' 件見つかりません');
+    return out;
+  }
+  /** 確認済みにするボタンを出してよいか（作り途中・確認中は出さない ── §10.3） */
+  function flagResolvable(f) { return !!f && typeof f.flagId === 'string' && f.flagId !== '' && f.creating !== true && f.resolving !== true; }
+  /** 確認済みにするの本文（§3.2）。メモは空なら送らない */
+  function resolvePayload(operationId, flagId, note) {
+    var b = { kind: 'resolveReviewFlag', operationId: operationId, flagId: flagId };
+    if (typeof note === 'string' && note !== '') b.note = note;
+    return b;
+  }
   var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
   function opKindText(k) { return Object.prototype.hasOwnProperty.call(OP_KIND, k) ? OP_KIND[k] : String(k); }
   function opStatusText(s) { return Object.prototype.hasOwnProperty.call(OP_STATUS, s) ? OP_STATUS[s] : String(s); }
@@ -1024,6 +1196,10 @@
     rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, deleteWaitText: deleteWaitText, saveButtonText: saveButtonText, defaultChosen: defaultChosen, zeroConfirmText: zeroConfirmText,
     historyLineText: historyLineText, historyNotes: historyNotes, historyDataComplete: historyDataComplete, opKindText: opKindText, opStatusText: opStatusText,
     tokenClaims: tokenClaims, resigninDecision: resigninDecision, validSaveResult: validSaveResult,
+    RESTORE_FAILED: RESTORE_FAILED, RESOLVE_FAILED: RESOLVE_FAILED, RESTORE_FAILED_TEXT: RESTORE_FAILED_TEXT, RESOLVE_FAILED_TEXT: RESOLVE_FAILED_TEXT, NOT_RESTORABLE_TEXT: NOT_RESTORABLE_TEXT,
+    validRestoreResult: validRestoreResult, validResolveResult: validResolveResult, notRestorableText: notRestorableText, restoreWindowText: restoreWindowText, restoreFailedText: restoreFailedText,
+    restoreFollowUp: restoreFollowUp, previewDataValid: previewDataValid, previewLines: previewLines, restorePayload: restorePayload, restoreReasonOk: restoreReasonOk,
+    flagsDataValid: flagsDataValid, flagLines: flagLines, flagResolvable: flagResolvable, resolvePayload: resolvePayload,
     TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
     SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
   };
