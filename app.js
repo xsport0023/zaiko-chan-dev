@@ -2309,10 +2309,79 @@
     devSendTimings(false);
   };
 
+  // 道具 9: 大きい本文を送る・受け取る（C1 の M-2・M-3 ── 受け口の開発用の devProbeEcho。本人のトークンは送らない）
+  // 1 組: 本文 1,000,000・2,000,000・3,000,000 字（受け口の上限ちょうど）を送る（返しは無し）→ 小さい本文で 2,700,000 字を返させる。
+  // ECHO_ROUNDS 組（1 組目は冷えた状態として分ける ── 決めごと C0 §1 の「5 回以上」）。重ねない
+  var ECHO_STEPS = [{ n: 1000000, r: 0 }, { n: 2000000, r: 0 }, { n: 3000000, r: 0 }, { n: 0, r: 2700000 }];
+  var ECHO_ROUNDS = 6;
+  function echoBody(n, r) {
+    // 送る本文（JSON の文字）の長さがちょうど n になるように pad を埋める（n が小さければ pad は空）
+    var head = { kind: 'devProbeEcho', returnChars: r, pad: '' };
+    var over = JSON.stringify(head).length;
+    head.pad = n > over ? new Array(n - over + 1).join('y') : '';
+    return head;
+  }
+  DEV.echo = function () {
+    if (!devFree()) return;
+    var gen = state.gen;
+    var lines = ['大きい本文（M-2・M-3）'];
+    var k = 0;
+    var total = ECHO_STEPS.length * ECHO_ROUNDS;
+    var next = function () {
+      if (gen !== state.gen) return;
+      if (k >= total) { devOut(lines.concat(['おわり（結果は自動で送ります）'])); devEnd(gen); return; }
+      var st = ECHO_STEPS[k % ECHO_STEPS.length];
+      k++;
+      var body = echoBody(st.n, st.r);
+      devLabelNow = JSON.stringify({ m: st.r > 0 ? 'M-3' : 'M-2', n: st.n, r: st.r, k: k, g: Math.ceil(k / ECHO_STEPS.length) }); // 送る直前の計時の行に付く（timingStart）。g: 組の番号（1 は冷えた状態）
+      callApi(body).then(function (r) {
+        if (gen !== state.gen) return;
+        var d = dataOf(r);
+        var ok = codeOf(r) === 'OK' && d && typeof d.chars === 'number';
+        var got = ok && typeof d.back === 'string' ? d.back.length : null;
+        lines.push(k + '\t' + (st.r > 0 ? '返し ' + st.r : '送り ' + st.n) + '\t' + (codeOf(r) || r.transport) + '\t' + msText(r) + (ok ? '\t受け口の読み ' + d.parseMs + ' ms・受けた ' + d.chars + ' 字' + (got !== null ? '・返った ' + got + ' 字' : '') : ''));
+        devOut(lines);
+        if (!ok) { devOut(lines.concat([k + ' 回目で止めた'])); devEnd(gen); return; }
+        if (st.r > 0 && got !== st.r) { devOut(lines.concat([k + ' 回目で返った字数が違うので止めた'])); devEnd(gen); return; }
+        devRecordLocal('echoParse', d.parseMs, JSON.stringify({ m: st.r > 0 ? 'M-3' : 'M-2', n: d.chars, k: k, g: Math.ceil(k / ECHO_STEPS.length) })); // 受け口の中の読みの時間（M-2 の 1 秒の線）
+        next();
+      });
+    };
+    devStart('大きい本文');
+    next();
+  };
   // 道具 5: 写真を縮める（B-11。どこにも送らない）。続けて保存・読むの間は受け付けず、その間に終わった結果は欄に書かない（C4T-R4）
   var PHOTO_LONG = 1600; // 設計書 §2.3 の案
   var PHOTO_LIMIT = 2000000; // 設計書 §3.2 の案（受け口の上限）
-  var PHOTO_QUALITY = 0.8; // ★ 仮の値
+  var PHOTO_THUMB_LONG = 320; // 小さい写し（段 4 の補遺 §2.2 の 2・計画 zc-2026-12-s4b の C1 の M-1）
+  var PHOTO_THUMB_LIMIT = 200000; // 小さい写しの上限（補遺 §12 の問い 5 の案）
+  var PHOTO_QUALITIES = [0.8, 0.7, 0.6, 0.5, 0.4]; // 品質を下げながら上限の内に収める（補遺 §10 の 2 ── 構成 D の作りを写す。★ 段は仮の値）
+  // 測りの行を計時の一覧に足す（受け口を呼ばない測り ── C1 の M-1。結果を送る道で送る。label は 120 字まで・@ を含めない）
+  function devRecordLocal(kind, ms, label) {
+    timingSeq++;
+    timings.push({ seq: timingSeq, at: new Date(), kind: kind, result: 'OK', ms: ms, gapMs: null, overlap: 0, t: null, v: null, label: label, sent: false, actorId: devActorNow(), device: devDeviceNow() });
+    if (timings.length > 200) timings.shift();
+  }
+  // 縮める（長辺 long の JPEG。品質を PHOTO_QUALITIES の順に下げ、limit バイト以内になったところで止める）。
+  // done(blob, fit, q, tries): blob は最後に作ったもの（上限の外のこともある ── 呼ぶ側が照らす）。q はそのときの品質、tries は作った回数
+  function shrinkTo(img, long, limit, done) {
+    var fit = L.fitLongSide(img.naturalWidth, img.naturalHeight, long);
+    if (!fit) { done(null, null, null, 0); return; }
+    var canvas = document.createElement('canvas');
+    canvas.width = fit.w;
+    canvas.height = fit.h;
+    canvas.getContext('2d').drawImage(img, 0, 0, fit.w, fit.h);
+    var i = 0;
+    var step = function () {
+      var q = PHOTO_QUALITIES[i];
+      canvas.toBlob(function (blob) {
+        i++;
+        if (!blob || blob.size <= limit || i >= PHOTO_QUALITIES.length) { done(blob, fit, q, i); return; }
+        step();
+      }, 'image/jpeg', q);
+    };
+    step();
+  }
   function devPhoto(file) {
     if (!file || devRunning()) return;
     var mySeq = ++photoSeq;
@@ -2321,27 +2390,32 @@
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function () {
-      var fit = L.fitLongSide(img.naturalWidth, img.naturalHeight, PHOTO_LONG);
-      if (!fit) { URL.revokeObjectURL(url); if (mine()) devOut(['寸法を読めませんでした']); return; }
-      var canvas = document.createElement('canvas');
-      canvas.width = fit.w;
-      canvas.height = fit.h;
-      canvas.getContext('2d').drawImage(img, 0, 0, fit.w, fit.h);
-      URL.revokeObjectURL(url);
-      canvas.toBlob(function (blob) {
-        var ms = Math.round(clockMs() - t0);
-        if (!mine()) return; // 続けて保存・読むの出力を書き換えない
-        if (!blob) { devOut(['縮められませんでした（toBlob が空）']); return; }
-        devOut([
-          '写真（B-11。送っていません）',
-          '元: ' + (file.type || '種類なし') + '・' + file.size + ' バイト・' + img.naturalWidth + '×' + img.naturalHeight,
-          '縮めた: image/jpeg（品質 ' + PHOTO_QUALITY + '）・' + blob.size + ' バイト・' + fit.w + '×' + fit.h + (fit.scaled ? '' : '（縮めずそのまま）'),
-          '上限 ' + PHOTO_LIMIT + ' バイトの' + (blob.size <= PHOTO_LIMIT ? '内' : '外'),
-          'かかった時間 ' + ms + ' ms',
-        ]);
-        var prev = $('dev-photo-preview');
-        if (prev) { if (prev.src && prev.src.indexOf('blob:') === 0) URL.revokeObjectURL(prev.src); prev.src = URL.createObjectURL(blob); prev.hidden = false; }
-      }, 'image/jpeg', PHOTO_QUALITY);
+      shrinkTo(img, PHOTO_LONG, PHOTO_LIMIT, function (blob, fit, q, tries) {
+        var ms = Math.round(clockMs() - t0); // 選んでから本体ができるまで（写真を読む時間を含む）
+        if (!fit) { URL.revokeObjectURL(url); if (mine()) devOut(['寸法を読めませんでした']); return; }
+        if (!mine()) { URL.revokeObjectURL(url); return; } // 続けて保存・読むの出力を書き換えない
+        if (!blob) { URL.revokeObjectURL(url); devOut(['縮められませんでした（toBlob が空）']); return; }
+        var t1 = clockMs();
+        shrinkTo(img, PHOTO_THUMB_LONG, PHOTO_THUMB_LIMIT, function (thumb, tfit, tq, ttries) {
+          var tms = Math.round(clockMs() - t1); // 小さい写しだけの時間
+          URL.revokeObjectURL(url);
+          if (!mine()) return;
+          // 結果の道へ送る行（C1 の M-1。画像は送らない ── 大きさと寸法だけ）
+          // t: 端末が渡した写真の種類（image/ を外す ── HEIC のまま来たかを見る）。n: 品質を下げて作った回数
+          devRecordLocal('photoShrink', ms, JSON.stringify({ s: 'full', t: String(file.type || '-').replace('image/', '').slice(0, 12), o: file.size, r: blob.size, w: fit.w, h: fit.h, ow: img.naturalWidth, oh: img.naturalHeight, q: q, n: tries }));
+          if (thumb && tfit) devRecordLocal('photoShrink', tms, JSON.stringify({ s: 'thumb', r: thumb.size, w: tfit.w, h: tfit.h, q: tq, n: ttries }));
+          devOut([
+            '写真（B-11・C1 の M-1。画像は送っていません。時間と大きさは「結果を送る」で送ります）',
+            '元: ' + (file.type || '種類なし') + '・' + file.size + ' バイト・' + img.naturalWidth + '×' + img.naturalHeight,
+            '縮めた: image/jpeg（品質 ' + q + '・' + tries + ' 回目）・' + blob.size + ' バイト・' + fit.w + '×' + fit.h + (fit.scaled ? '' : '（縮めずそのまま）'),
+            '上限 ' + PHOTO_LIMIT + ' バイトの' + (blob.size <= PHOTO_LIMIT ? '内' : '外'),
+            'かかった時間 ' + ms + ' ms（選んでから本体まで）',
+            thumb && tfit ? '小さい写し: ' + thumb.size + ' バイト（上限 ' + PHOTO_THUMB_LIMIT + ' の' + (thumb.size <= PHOTO_THUMB_LIMIT ? '内' : '外') + '）・' + tfit.w + '×' + tfit.h + '・品質 ' + tq + '・' + tms + ' ms' : '小さい写しを作れませんでした',
+          ]);
+          var prev = $('dev-photo-preview');
+          if (prev) { if (prev.src && prev.src.indexOf('blob:') === 0) URL.revokeObjectURL(prev.src); prev.src = URL.createObjectURL(blob); prev.hidden = false; }
+        });
+      });
     };
     img.onerror = function () { URL.revokeObjectURL(url); if (mine()) devOut(['写真を読めませんでした（' + (file.type || '種類なし') + '）']); };
     img.src = url;
