@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s3b-1'; // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s4b-1'; // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -519,12 +519,12 @@
   /** ロールの返事が、送った先のロールだと分かり、画面で見分ける欄（ロール番号・生地名・生地の ID）を出せるか（AC-U-R-4・設計書 1.5-5 ── Codex tg-s2c2-ui-v2 第3巡 UI-V2-R3-1）。数の形は見ない（rollDetailComplete） */
   function rollIdentified(roll, rollId) {
     return !!roll && typeof roll === 'object' && typeof roll.rollId === 'string' && roll.rollId !== '' && roll.rollId === rollId
-      && shownValue(roll.rollLabel) && shownValue(roll.fabricId) && shownValue(roll.fabricName);
+      && shownValue(roll.rollLabel) && shownValue(roll.fabricId) && (roll.fabricChecking === true || shownValue(roll.fabricName)); // 生地の確認中は生地名の代わりに印（段 4 の補遺 §8.2）
   }
   function rollDetailComplete(roll, rollId) {
     if (!roll || typeof roll !== 'object') return false;
     if (typeof roll.rollId !== 'string' || roll.rollId === '' || roll.rollId !== rollId) return false;
-    if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !shownValue(roll.fabricName)) return false;
+    if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !(roll.fabricChecking === true || shownValue(roll.fabricName))) return false;
     if (ROLL_STATUSES.indexOf(roll.status) < 0) return false;
     if (!finiteNumber(roll.version)) return false;
     // 付帯情報の確認中（段 2 の補遺 第2部 §18 の 2）: 4 欄とも null だけが正しい（実際の空欄 "" と分ける）
@@ -558,7 +558,9 @@
    */
   function fabricSummaryComplete(f) {
     if (!f || typeof f !== 'object') return false;
-    if (typeof f.fabricId !== 'string' || f.fabricId === '' || !shownValue(f.fabricName) || !shownValue(f.fabricCode)) return false;
+    if (typeof f.fabricId !== 'string' || f.fabricId === '') return false;
+    // 生地の操作の確認中（段 4 の補遺 §8.1 ── R2-4）: 生地の欄を返さない。数の欄は今のとおり（§12 の問い 3「数は出す」）
+    if (f.fabricChecking !== true && (!shownValue(f.fabricName) || !shownValue(f.fabricCode))) return false;
     if (f.checking === true) return typeof f.conflict === 'boolean';
     if (f.checking !== false) return false;
     return finiteNumber(f.totalUnits) && finiteNumber(f.count) && f.count >= 0 && Math.floor(f.count) === f.count;
@@ -582,7 +584,7 @@
    * ★ 受け口の生地の数え方を変えるときは、ここも直す（AC-U-W-5 第13版）。★ inUse の並びは行の並び（受け口はシートの並び ── 画面は inUse を出さない）
    */
   function patchFabricMemo(data, roll, fabricId) {
-    if (!fabricDataComplete(data, fabricId) || data.fabric.checking !== false) return null;
+    if (!fabricDataComplete(data, fabricId) || data.fabric.checking !== false || data.fabric.fabricChecking === true) return null; // 生地の確認中の中身は組み直さない（段 4）
     if (!roll || roll.fabricId !== fabricId || !finiteNumber(roll.version)) return null;
     var idx = -1;
     data.rolls.forEach(function (r, i) { if (r.rollId === roll.rollId) idx = i; });
@@ -884,7 +886,12 @@
   function zeroConfirmText(adjusted) {
     return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 履歴から）。0 m で保存しますか？' : null;
   }
-  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元' };
+  var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元',
+    // 段 4（段 4 の補遺 §5.4・§8.4）
+    fabric_register: '生地の登録', fabric_edit: '生地の変更', fabric_retire: '生地の廃止', fabric_unretire: '廃止の取り消し',
+    photo_add: '写真の登録', photo_replace: '写真の差し替え', photo_delete: '写真の削除', photo_restore: '写真の戻し', photo_purge: '写真の消去' };
+  var FABRIC_COLS = ['maker_item_no', 'fabric_name', 'color', 'default_supplier', 'standard_length_units', 'note']; // 生地の変更の changedFields の列（受け口 17_fabric.gs）
+  var FABRIC_COL_LABEL = { maker_item_no: '品番', fabric_name: '生地名', color: 'カラー', default_supplier: '仕入先', standard_length_units: '標準の長さ', note: '備考' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
   var COL_LABEL = { received_date: '入荷日', supplier: '仕入先', project_no: '案件番号', note: '備考', initial_length_units: '入荷時長さ' };
   /**
@@ -893,7 +900,8 @@
    */
   /**
    * 履歴の changedFields が、その種別の形か（受け口 10_read.gs の changedFieldsOf_ と同じ決まり ── 基準 AC-H-追・AC-U-E-11）。
-   * 入荷時長さの訂正: initial_length_units だけで、変更前は 0 以上の整数・変更後は 1 以上の整数 ／ 属性変更: 付帯 4 欄の 1 つ以上で、変更前は文字・有限の数・真偽・変更後は文字
+   * 入荷時長さの訂正: initial_length_units だけで、変更前は 0 以上の整数・変更後は 1 以上の整数 ／ 属性変更: 付帯 4 欄の 1 つ以上で、変更前は文字・有限の数・真偽・変更後は文字 ／
+   * 生地の変更: 業務の 6 列の 1 つ以上で前後が違い、文字の 5 列は前後とも文字・標準の長さは変更前が空か 0 以上の整数で変更後が空か 1 以上の整数（段 4 の補遺 第13版 §8.4）
    */
   function changedFieldsValid(type, cf) {
     if (!cf || typeof cf !== 'object' || Array.isArray(cf)) return false;
@@ -903,6 +911,15 @@
     if (type === 'attribute_change') {
       var cell = function (x) { return typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && isFinite(x)); };
       return keys.every(function (k) { return INFO_COLS.indexOf(k) >= 0 && cell(cf[k][0]) && typeof cf[k][1] === 'string'; });
+    }
+    if (type === 'fabric_edit') {
+      // 受け口 10_read.gs の changedFieldsS4_ と同じ（補遺 第13版 §8.4）: 文字の列は前後とも文字・標準の長さは変更前が空か 0 以上の整数で変更後が空か 1 以上の整数・前後が違う
+      var stdBefore = function (x) { return x === '' || nonNegInt(x); };
+      var stdAfter = function (x) { return x === '' || (nonNegInt(x) && x >= 1); };
+      return keys.every(function (k) {
+        if (FABRIC_COLS.indexOf(k) < 0 || cf[k][0] === cf[k][1]) return false;
+        return k === 'standard_length_units' ? stdBefore(cf[k][0]) && stdAfter(cf[k][1]) : typeof cf[k][0] === 'string' && typeof cf[k][1] === 'string';
+      });
     }
     return false;
   }
@@ -927,6 +944,9 @@
     } else if (it.operationType === 'attribute_change' && cf) {
       var names = INFO_COLS.filter(function (c) { return own(cf, c); }).map(function (c) { return COL_LABEL[c]; });
       if (names.length > 0) extra = '変えた欄: ' + names.join('・');
+    } else if (it.operationType === 'fabric_edit' && cf) {
+      var fnames = FABRIC_COLS.filter(function (c) { return own(cf, c); }).map(function (c) { return FABRIC_COL_LABEL[c]; });
+      if (fnames.length > 0) extra = '変えた欄: ' + fnames.join('・');
     }
     // 復元の行の参照先（段 3 の補遺 §8.1・§8.4 ── occurredAt・missing・invalid の 3 つ。moved は段 6）
     if (it.operationType === 'restore' && it.restoredFrom && typeof it.restoredFrom === 'object') {
@@ -952,7 +972,8 @@
   }
   /** 履歴の返事が画面に出せる形か（items が並び）。 */
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
-  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み' };
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み',
+    register_fabric: '生地の登録', edit_fabric: '生地の変更', retire_fabric: '生地の廃止', unretire_fabric: '廃止の取り消し', add_photo: '写真の登録', replace_photo: '写真の差し替え', delete_photo: '写真の削除', restore_photo: '写真の戻し' };
 
   // ---- 復元・要確認の印（段 3 の補遺 §8.1〜§8.4・§10） ----
   /** 履歴・プレビューの「戻せない」理由の文。restoreWindow: 履歴の返事の窓（tooMany・tooOld で値を添える）。知らない記号は「戻せません」 */
@@ -1026,7 +1047,7 @@
   function flagLines(f) {
     if (!f || typeof f !== 'object') return [];
     var who = f.actorName === null || f.actorName === undefined ? '（不明）' : String(f.actorName);
-    var roll = f.rollMissing === true ? 'ロールが見つかりません' : [f.fabricName, f.rollLabel].filter(function (x) { return typeof x === 'string' && x !== ''; }).join(' ');
+    var roll = f.rollMissing === true ? 'ロールが見つかりません' : [f.fabricChecking === true ? FABRIC_CHECKING_NAME : f.fabricName, f.rollLabel].filter(function (x) { return typeof x === 'string' && x !== ''; }).join(' ');
     var head = [hmText(f.createdAt) || '日時を読めません', own(FLAG_RULE, f.rule) ? FLAG_RULE[f.rule] : String(f.rule), who, roll].filter(function (x) { return x !== ''; }).join('　');
     if (f.creating === true) head += '　作り途中 ── 確かめの要る操作の一覧を見てください';
     else if (f.resolving === true) head += '　確認中';
@@ -1046,6 +1067,194 @@
   function resolvePayload(operationId, flagId, note) {
     var b = { kind: 'resolveReviewFlag', operationId: operationId, flagId: flagId };
     if (typeof note === 'string' && note !== '') b.note = note;
+    return b;
+  }
+
+  // ---- 段 4: 生地マスタと写真（段 4 の補遺 第1部 第10版 §3・§4・§7・§8・§10・§14 の 6）----
+  var FABRIC_CHECKING_NAME = '確認中の生地';
+  var S4_COMMON_TEXT = {
+    FORBIDDEN_ROLE: 'この操作は管理者だけです',
+    NOT_FOUND: '見つかりません。一覧を読み直してください',
+    DATA_CONFLICT: 'データの形が合いません。持ち主に知らせてください',
+    FABRIC_INACTIVE: '廃止した生地です',
+    ID_RETRY_EXHAUSTED: '保存できませんでした。持ち主に知らせてください',
+    TOO_LARGE: '保存できませんでした。持ち主に知らせてください',
+    STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+  var FABRIC_FAILED_TEXT = {
+    VERSION_CONFLICT: 'ほかの人が先に直しました。読み直してください',
+    REQUIRED_MISSING: '品番・種類・生地名・カラーは必ず入れてください',
+    TOO_LONG: '長すぎる欄があります',
+    OUT_OF_RANGE: '標準の長さが範囲の外です',
+    FABRIC_TYPE_UNKNOWN: '種類の選択肢が変わりました。読み直してください',
+    BAD_CODE: '記号の形が違います（例 M08）',
+    CODE_TAKEN: 'その記号は使われています',
+    FABRIC_DUPLICATE: '同じ品番とカラーの使える生地があります',
+    FABRIC_HAS_ROLLS: 'この生地のロールが残っているので廃止できません（削除待ち・廃棄・取消を含む）',
+    NO_CHANGE: '変わっていません',
+  };
+  var PHOTO_FAILED_TEXT = {
+    PHOTO_LIMIT: '写真は 3 枚までです。差し替えか削除をしてください',
+    PHOTO_STALE: '写真が先に変わりました。読み直してください',
+    PHOTO_EXPIRED: '戻せる期限を過ぎました',
+    SWAP_REQUIRED: '表示中が 3 枚です。入れ替える写真を選んでください',
+    SWAP_NOT_NEEDED: '写真が先に変わりました。読み直してください', // 画面の誤り（読み直す前の古い前提 ── §10）
+    BAD_IMAGE: 'この画像は使えません',
+    IMAGE_TOO_LARGE: '写真が大きすぎます',
+  };
+  function textsFor(codes, over) {
+    var o = {};
+    codes.forEach(function (c) { o[c] = own(over || {}, c) ? over[c] : own(FABRIC_FAILED_TEXT, c) ? FABRIC_FAILED_TEXT[c] : own(PHOTO_FAILED_TEXT, c) ? PHOTO_FAILED_TEXT[c] : S4_COMMON_TEXT[c]; });
+    return o;
+  }
+  function str(v) { return typeof v === 'string' && v !== ''; }
+  function slotOk(v) { return nonNegInt(v) && v >= 1 && v <= 3; }
+  function keysAre(r, keys) { var k = Object.keys(r); return k.length === keys.length && keys.every(function (x) { return own(r, x); }); }
+  function exp(e) { return e && typeof e === 'object' ? e : {}; }
+  function sameIf(want, got) { return !(typeof want === 'string' && want !== '' && got !== want); }
+  function okResult(r) { return !!r && typeof r === 'object' && !Array.isArray(r) && r.code === 'OK'; }
+  // 結果の形（受け口 17_fabric.gs・18_photo.gs の validFabricResult_・validPhotoResult_ と同じ欄）。expect: 送った操作の生地・写真
+  function validFabricRegister(r, e) { return okResult(r) && keysAre(r, ['code', 'fabricId', 'fabricCode', 'version', 'historyId']) && str(r.fabricId) && str(r.fabricCode) && r.version === 1 && str(r.historyId) && sameIf(exp(e).fabricCode, r.fabricCode); }
+  function fabricUpdated(r, e, keys) { return okResult(r) && keysAre(r, keys) && str(r.fabricId) && nonNegInt(r.version) && str(r.historyId) && sameIf(exp(e).fabricId, r.fabricId); }
+  function validFabricEdit(r, e) { return fabricUpdated(r, e, ['code', 'fabricId', 'version', 'historyId', 'changedFields']) && !!r.changedFields && typeof r.changedFields === 'object' && Object.keys(r.changedFields).length > 0; }
+  function validFabricRetire(r, e) { return fabricUpdated(r, e, ['code', 'fabricId', 'version', 'historyId', 'active']) && r.active === false; }
+  function validFabricUnretire(r, e) { return fabricUpdated(r, e, ['code', 'fabricId', 'version', 'historyId', 'active']) && r.active === true; }
+  function photoBase(r, e, extra) { return okResult(r) && keysAre(r, ['code', 'fabricId', 'photoId', 'slot', 'historyId'].concat(extra)) && str(r.fabricId) && str(r.photoId) && slotOk(r.slot) && str(r.historyId) && sameIf(exp(e).fabricId, r.fabricId); }
+  function validPhotoAdd(r, e) { return photoBase(r, e, []); }
+  function validPhotoReplace(r, e) { return photoBase(r, e, ['replacedPhotoId']) && str(r.replacedPhotoId) && sameIf(exp(e).photoId, r.replacedPhotoId); }
+  function validPhotoDelete(r, e) { return photoBase(r, e, []) && sameIf(exp(e).photoId, r.photoId); }
+  function validPhotoRestore(r, e) { return photoBase(r, e, ['swappedPhotoId']) && typeof r.swappedPhotoId === 'string' && sameIf(exp(e).photoId, r.photoId) && sameIf(exp(e).swapPhotoId, r.swappedPhotoId); }
+  var S4_TAIL = ['FORBIDDEN_ROLE', 'STOPPED_NO_EFFECT'];
+  var S4_KINDS = {
+    fabricRegister: { valid: validFabricRegister, failed: ['REQUIRED_MISSING', 'FABRIC_TYPE_UNKNOWN', 'BAD_CODE', 'TOO_LONG', 'OUT_OF_RANGE', 'CODE_TAKEN', 'FABRIC_DUPLICATE', 'ID_RETRY_EXHAUSTED', 'TOO_LARGE'], ok: '生地を登録しました', noun: '生地の登録' },
+    fabricEdit: { valid: validFabricEdit, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'FABRIC_INACTIVE', 'VERSION_CONFLICT', 'REQUIRED_MISSING', 'TOO_LONG', 'OUT_OF_RANGE', 'FABRIC_DUPLICATE', 'NO_CHANGE', 'ID_RETRY_EXHAUSTED', 'TOO_LARGE'], over: { TOO_LARGE: '備考が長すぎるため保存できません。持ち主に知らせてください' }, ok: '生地を直しました', noun: '生地の変更' },
+    fabricRetire: { valid: validFabricRetire, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'NO_CHANGE', 'VERSION_CONFLICT', 'FABRIC_HAS_ROLLS', 'ID_RETRY_EXHAUSTED', 'TOO_LARGE'], over: { NO_CHANGE: 'すでに廃止しています' }, ok: '生地を廃止しました', noun: '生地の廃止' },
+    fabricUnretire: { valid: validFabricUnretire, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'NO_CHANGE', 'VERSION_CONFLICT', 'FABRIC_DUPLICATE', 'ID_RETRY_EXHAUSTED', 'TOO_LARGE'], over: { NO_CHANGE: 'すでに使える生地です', FABRIC_DUPLICATE: '同じ品番とカラーの使える生地があるので、取り消せません' }, ok: '廃止を取り消しました', noun: '廃止の取り消し' },
+    photoAdd: { valid: validPhotoAdd, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'FABRIC_INACTIVE', 'PHOTO_LIMIT', 'BAD_IMAGE', 'IMAGE_TOO_LARGE', 'ID_RETRY_EXHAUSTED'], ok: '写真を登録しました', noun: '写真の登録' },
+    photoReplace: { valid: validPhotoReplace, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'FABRIC_INACTIVE', 'PHOTO_STALE', 'BAD_IMAGE', 'IMAGE_TOO_LARGE', 'ID_RETRY_EXHAUSTED'], ok: '写真を差し替えました', noun: '写真の差し替え' },
+    photoDelete: { valid: validPhotoDelete, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'FABRIC_INACTIVE', 'PHOTO_STALE', 'ID_RETRY_EXHAUSTED'], ok: '写真を削除しました', noun: '写真の削除' },
+    photoRestore: { valid: validPhotoRestore, failed: ['NOT_FOUND', 'DATA_CONFLICT', 'FABRIC_INACTIVE', 'PHOTO_STALE', 'PHOTO_EXPIRED', 'SWAP_REQUIRED', 'SWAP_NOT_NEEDED', 'ID_RETRY_EXHAUSTED'], ok: '写真を戻しました', noun: '写真の戻し' },
+  };
+  Object.keys(S4_KINDS).forEach(function (k) {
+    var d = S4_KINDS[k];
+    var failed = d.failed.concat(S4_TAIL);
+    WRITE_KINDS[k] = { valid: d.valid, failed: failed, failedText: textsFor(failed, d.over), ok: d.ok, unknown: d.noun + 'ができたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: d.noun + 'ができませんでした', noun: d.noun };
+  });
+  /** 段 4 の書き込みの種類か（生地の 4 つ・写真の 4 つ）。 */
+  function isS4Kind(kind) { return own(S4_KINDS, kind); }
+  function isPhotoKind(kind) { return kind === 'photoAdd' || kind === 'photoReplace' || kind === 'photoDelete' || kind === 'photoRestore'; }
+  var PHOTO_NO_BODY_TEXT = '元の写真を送り直せません。もう一度写真を選んで登録してください'; // §7: 送り直せるのに本文が手元に無いときだけ
+  /** 生地の見出し（確認中なら印 ── §8.1・§8.2）。 */
+  /** 生地詳細の備考（読むだけ ── 設計書 §2.3・補遺 §8.2。確認中・空は出さない）。 */
+  function fabricNoteText(f) { return f && f.fabricChecking !== true && typeof f.note === 'string' && f.note.trim() !== '' ? '備考: ' + f.note : ''; }
+  function fabricTitle(f) {
+    if (!f) return '';
+    if (f.fabricChecking === true) return FABRIC_CHECKING_NAME;
+    return String(f.fabricName === undefined || f.fabricName === null ? '' : f.fabricName) + (str(f.fabricCode) ? '（' + f.fabricCode + '）' : '');
+  }
+  // 写真の読み取りの文（§10 の読み取りの行）
+  var PHOTO_TEXT = { checking: '確認中', invalid: '写真のデータの形が合いません。持ち主に知らせてください', unavailable: '写真を表示できません', notFound: '写真が見つかりません。読み直してください', loading: '読んでいます…' };
+  /** 生地の写真の欄の印から、出す文（無ければ空）。 */
+  function photoNoteText(f) {
+    if (!f) return '';
+    if (f.photosChecking === true) return PHOTO_TEXT.checking;
+    if (f.photosInvalid === true) return PHOTO_TEXT.invalid;
+    if (f.photosUnavailable === true) return PHOTO_TEXT.unavailable;
+    return '';
+  }
+  /** getPhoto の答え（符号）から、その枠の文（OK は空）。 */
+  function photoReadText(transport, code) {
+    if (transport !== 'response') return PHOTO_TEXT.unavailable;
+    if (code === 'OK') return '';
+    if (code === 'CHECKING') return PHOTO_TEXT.checking;
+    if (code === 'DATA_CONFLICT') return PHOTO_TEXT.invalid;
+    if (code === 'NOT_FOUND') return PHOTO_TEXT.notFound;
+    return PHOTO_TEXT.unavailable;
+  }
+  /** 写真の取り出しの返事が使える形か（base64 の文字）。 */
+  function photoDataValid(d, photoId, size) { return !!d && d.photoId === photoId && d.size === size && d.mime === 'image/jpeg' && str(d.data) && /^[A-Za-z0-9+/]+={0,2}$/.test(d.data); }
+  /** 詳細の写真の欄が使える形か（表示中の [{ photoId, slot }] ── slot の順に並べ直して返す。形が違えば null）。 */
+  function photosOf(f) {
+    if (!f || !Array.isArray(f.photos)) return null;
+    if (!f.photos.every(function (p) { return !!p && str(p.photoId) && slotOk(p.slot); })) return null;
+    return f.photos.slice().sort(function (a, b) { return a.slot - b.slot; });
+  }
+  /** 退避の写真の 1 行の文（管理者 ── §8.2）。 */
+  function retiredLine(p) {
+    if (!p) return '';
+    var at = hmText(p.retiredAt);
+    var until = hmText(p.purgeAfter);
+    return '退避（枠 ' + String(p.slot) + '）' + (at ? '　' + at + ' に外した' : '') + (p.expired === true ? '　戻せる期限を過ぎました' : (until ? '　' + until + ' まで戻せます' : ''));
+  }
+  // 生地マスタの入力（§3.1。受け口の確かめの写し ── 長さの上限は入荷登録の値を前提にした目安。正は受け口）
+  var FABRIC_TEXT_MAX = 100;
+  var FABRIC_NOTE_MAX = 500;
+  var FABRIC_CODE = /^([A-Z])(0[1-9]|[1-9][0-9]|[1-9][0-9]{2})$/;
+  /** 標準の長さの文字（m）を単位（0.1 m）へ。空は ''。読めなければ null。 */
+  function stdFromText(s) {
+    var t = typeof s === 'string' ? s.trim() : '';
+    if (t === '') return '';
+    if (!/^\d{1,4}(\.\d)?$/.test(t)) return null;
+    var u = Math.round(Number(t) * 10);
+    return u >= 1 ? u : null;
+  }
+  /** 単位（0.1 m）を入力の文字（m）へ。空・数でないは ''。 */
+  function stdToText(u) { return nonNegInt(u) ? (u % 10 === 0 ? String(u / 10) : (u / 10).toFixed(1)) : ''; }
+  function blank(v) { return typeof v !== 'string' || v.trim() === ''; }
+  /**
+   * 生地マスタの入力の問題（送る前 ── §3.1）。mode: 'register' ／ 'edit'。types: 登録の種類の選択肢（[{ name, letter }]）。返す: 文の並び（空なら送れる）
+   * base: 直すときの詳細が返した生地。直すときは、変えた欄だけを確かめる（受け口は送った欄だけを確かめる ── 補遺 §3.1。
+   *       古い生地の空の品番・カラー（§3.2）や標準の長さを、触れていなければ止めない ── S4BUI-R1-3）。base が無ければ全部の欄を確かめる
+   */
+  function fabricFormProblems(form, mode, types, base) {
+    var out = [];
+    var b = mode === 'edit' && base ? base : null;
+    var changed = function (k) { return !b || (typeof form[k] === 'string' ? form[k] : '') !== (typeof b[k] === 'string' ? b[k] : ''); };
+    if (['makerItemNo', 'fabricName', 'color'].some(function (k) { return changed(k) && blank(form[k]); }) || (mode === 'register' && blank(form.fabricType))) out.push(FABRIC_FAILED_TEXT.REQUIRED_MISSING);
+    if (mode === 'register' && !blank(form.fabricType)) {
+      var t = (types || []).filter(function (x) { return x.name === form.fabricType; })[0];
+      var m = typeof form.fabricCode === 'string' ? FABRIC_CODE.exec(form.fabricCode) : null;
+      if (!t) out.push(FABRIC_FAILED_TEXT.FABRIC_TYPE_UNKNOWN);
+      else if (!m || m[1] !== t.letter) out.push(FABRIC_FAILED_TEXT.BAD_CODE);
+    }
+    var long = ['makerItemNo', 'fabricName', 'color', 'defaultSupplier'].some(function (k) { return changed(k) && typeof form[k] === 'string' && form[k].length > FABRIC_TEXT_MAX; }) || (changed('note') && typeof form.note === 'string' && form.note.length > FABRIC_NOTE_MAX);
+    if (long) out.push(FABRIC_FAILED_TEXT.TOO_LONG);
+    var keptStd = !!b && typeof form.std === 'string' && form.std.trim() === stdToText(b.standardLengthUnits); // 触れていない標準の長さ（空・古い 0 を含む）は確かめない（送らない）
+    if (stdFromText(form.std) === null && !keptStd) out.push('標準の長さは m の数で入れてください（例 50 か 50.5。空でもよい）');
+    if (mode === 'edit' && typeof form.reason === 'string' && form.reason.length > REASON_MAX) out.push('コメントが長すぎます');
+    return out;
+  }
+  function fabricRegisterPayload(operationId, form) {
+    return { kind: 'registerFabric', operationId: operationId, fabricCode: form.fabricCode, makerItemNo: form.makerItemNo, fabricType: form.fabricType, fabricName: form.fabricName, color: form.color, defaultSupplier: form.defaultSupplier || '', standardLengthUnits: stdFromText(form.std), note: form.note || '' };
+  }
+  /** 生地の変更で送る欄（変えた欄だけ ── §3.1）。base: 詳細が返した生地。返す: { makerItemNo: … }（空なら変わっていない） */
+  function fabricEditFields(base, form) {
+    var b = base || {};
+    var out = {};
+    [['makerItemNo', 'makerItemNo'], ['fabricName', 'fabricName'], ['color', 'color'], ['defaultSupplier', 'defaultSupplier'], ['note', 'note']].forEach(function (x) {
+      var now = typeof form[x[0]] === 'string' ? form[x[0]] : '';
+      var was = typeof b[x[1]] === 'string' ? b[x[1]] : '';
+      if (now !== was) out[x[0]] = now;
+    });
+    var std = stdFromText(form.std);
+    var wasStd = nonNegInt(b.standardLengthUnits) ? b.standardLengthUnits : '';
+    if (std !== null && std !== wasStd) out.standardLengthUnits = std;
+    return out;
+  }
+  function fabricEditPayload(operationId, fabricId, version, fields, reason) {
+    var o = { kind: 'editFabric', operationId: operationId, fabricId: fabricId, version: version, fields: fields };
+    if (typeof reason === 'string' && reason !== '') o.reason = reason;
+    return o;
+  }
+  function fabricActivePayload(operationId, retire, fabricId, version) {
+    return { kind: retire ? 'retireFabric' : 'unretireFabric', operationId: operationId, fabricId: fabricId, version: version };
+  }
+  /** 写真の 4 つの本文（§4.1）。 */
+  function photoPayload(kind, operationId, fabricId, o) {
+    var b = { kind: kind, operationId: operationId, fabricId: fabricId };
+    if (kind !== 'addPhoto') b.photoId = o.photoId;
+    if (kind === 'addPhoto' || kind === 'replacePhoto') { b.image = o.image; b.thumb = o.thumb; }
+    if (kind === 'restorePhoto' && str(o.swapPhotoId)) b.swapPhotoId = o.swapPhotoId;
     return b;
   }
   var OP_STATUS = { processing: '処理中', unknown: '結果不明' };
@@ -1202,5 +1411,10 @@
     flagsDataValid: flagsDataValid, flagLines: flagLines, flagResolvable: flagResolvable, resolvePayload: resolvePayload,
     TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
     SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
+    // 段 4
+    FABRIC_CHECKING_NAME: FABRIC_CHECKING_NAME, PHOTO_TEXT: PHOTO_TEXT, PHOTO_NO_BODY_TEXT: PHOTO_NO_BODY_TEXT, isS4Kind: isS4Kind, isPhotoKind: isPhotoKind, fabricTitle: fabricTitle,
+    photoNoteText: photoNoteText, photoReadText: photoReadText, photoDataValid: photoDataValid, photosOf: photosOf, retiredLine: retiredLine,
+    fabricNoteText: fabricNoteText, stdFromText: stdFromText, stdToText: stdToText, fabricFormProblems: fabricFormProblems, fabricRegisterPayload: fabricRegisterPayload, fabricEditFields: fabricEditFields,
+    fabricEditPayload: fabricEditPayload, fabricActivePayload: fabricActivePayload, photoPayload: photoPayload,
   };
 });

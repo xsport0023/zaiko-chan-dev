@@ -71,6 +71,7 @@
     <h2>生地の一覧</h2>
     <button type="button" id="list-reload">読み直す</button>
     <button type="button" id="to-admin" hidden>確認の一覧（管理者）</button>
+    <button type="button" id="to-master" hidden>生地マスタ（管理者）</button>
     <ul id="fabric-list" class="rows"></ul>
   </section>
 
@@ -78,6 +79,21 @@
     <button type="button" id="fabric-back">← 一覧へ</button>
     <h2 id="fabric-title"></h2>
     <p id="fabric-summary"></p>
+    <p id="fabric-note" class="muted" hidden></p>
+    <ul id="fabric-photos" class="rows"></ul>
+    <p id="photo-note" class="muted" hidden></p>
+    <button type="button" id="photo-add" hidden>写真を追加</button>
+    <button type="button" id="photo-retry" hidden>同じ写真でもう一度送る</button>
+    <input type="file" id="photo-file" accept="image/*" hidden>
+    <div id="photo-swap" hidden>
+      <p>表示中が 3 枚です。入れ替える写真を選んでください（選んだ写真は退避になります）。</p>
+      <div id="photo-swap-list"></div>
+      <button type="button" id="photo-swap-cancel">やめる</button>
+    </div>
+    <div id="photo-retired-box" hidden>
+      <h3>退避の写真（管理者）</h3>
+      <ul id="photo-retired" class="rows"></ul>
+    </div>
     <button type="button" id="fabric-intake" hidden>入荷ロールを追加</button>
     <ul id="roll-list" class="rows"></ul>
     <button type="button" id="fabric-history">履歴を見る</button>
@@ -193,6 +209,30 @@
       <p><label for="flag-memo">メモ（任意・500 字まで）</label><br><textarea id="flag-memo" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
       <button type="button" id="flag-cancel">やめる</button>
       <button type="button" id="flag-send">確認済みにする</button>
+    </div>
+  </section>
+
+  <section id="view-master" hidden>
+    <button type="button" id="master-back">← 一覧へ</button>
+    <h2>生地マスタ（管理者）</h2>
+    <button type="button" id="master-reload">読み直す</button>
+    <button type="button" id="master-new">生地を登録</button>
+    <p id="master-note" class="muted" hidden></p>
+    <ul id="master-list" class="rows"></ul>
+    <div id="master-form" hidden>
+      <h3 id="mf-title"></h3>
+      <p><label for="mf-type">種類</label><br><select id="mf-type" style="font-size:1rem"></select></p>
+      <p><label for="mf-code">記号（例 M08）</label><br><input type="text" id="mf-code" maxlength="4" style="font-size:1rem"></p>
+      <p><label for="mf-maker">品番</label><br><input type="text" id="mf-maker" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="mf-name">生地名</label><br><input type="text" id="mf-name" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="mf-color">カラー</label><br><input type="text" id="mf-color" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="mf-supplier">仕入先（任意・100 字まで）</label><br><input type="text" id="mf-supplier" maxlength="100" style="width:100%;font-size:1rem"></p>
+      <p><label for="mf-std">標準の長さ（m・任意）</label><br><input type="text" id="mf-std" inputmode="decimal" style="font-size:1rem"></p>
+      <p><label for="mf-note">備考（任意・500 字まで）</label><br><textarea id="mf-note" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <p id="mf-reason-row" hidden><label for="mf-reason">コメント（任意・500 字まで）</label><br><textarea id="mf-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <p id="mf-problems" class="msg" style="white-space:pre-line" hidden></p>
+      <button type="button" id="mf-cancel">やめる</button>
+      <button type="button" id="mf-send">保存</button>
     </div>
   </section>
 
