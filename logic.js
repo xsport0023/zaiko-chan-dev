@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s4b-1'; // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-rollattrs-1'; // 計画 zc-2026-12-rollattrs の R3（ロールの属性 3 つ ── 基準 rollattrs-acceptance 第4版 AC-RA-U-*）。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -40,7 +40,7 @@
   var REGISTER_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'FABRIC_INACTIVE', 'DATA_CONFLICT', 'OUT_OF_RANGE', 'BAD_DATE', 'TOO_LONG', 'ID_RETRY_EXHAUSTED', 'SEQ_EXHAUSTED', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
   // 入荷時長さの訂正・付帯情報の編集で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 2 の補遺 第2部 §15.4。C0 ③ 3-1）
   var CORRECT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'CORRECTION_NOT_ALLOWED', 'OUT_OF_RANGE', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
-  var EDIT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'VERSION_CONFLICT', 'BAD_DATE', 'TOO_LONG', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var EDIT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'VERSION_CONFLICT', 'BAD_DATE', 'TOO_LONG', 'OUT_OF_RANGE', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT']; // OUT_OF_RANGE は生地幅（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-6）
   // 復元・確認済みにするで「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 3 の補遺 §10.1・§10.2）。
   // ★ 確認済みにするの FORBIDDEN_ROLE は受け口が行を作らずに断る（§2.0 の 3b）が、送り直しても同じなので、失敗と決まった形で出す（文は「管理者だけができます」）
   var RESTORE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'RETIRED', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'NOT_RESTORABLE', 'PREVIEW_STALE', 'RESTORE_DELETE_WAIT', 'RESTORE_CROSSES_OTHERS', 'RESTORE_TOO_MANY', 'RESTORE_TOO_OLD', 'EXCEEDS_INITIAL', 'NO_CHANGE', 'REASON_REQUIRED', 'TOO_LARGE', 'REASON_TOO_LONG', 'TOO_MANY_ROWS', 'STOPPED_NO_EFFECT'];
@@ -149,7 +149,8 @@
     DELETE_WAIT: 'このロールは削除待ちのため、直せません',
     VERSION_CONFLICT: '他の人が先に直しました。読み直してください',
     BAD_DATE: '入荷日が正しくありません（今日より後の日は選べません）',
-    TOO_LONG: '仕入先・案件番号・備考のどれかが長すぎます',
+    TOO_LONG: '仕入先・案件番号・所有者・備考のどれかが長すぎます',
+    OUT_OF_RANGE: '生地幅が範囲の外です（読み直してから合わせ直してください）',
     NO_CHANGE: '値が変わっていません',
     TOO_LARGE: '記録が大きすぎて直せません（備考を短くするか、管理者に連絡してください）',
     STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
@@ -160,9 +161,9 @@
     NOT_FOUND: 'この生地は見つかりません',
     FABRIC_INACTIVE: 'この生地は使われていないため、登録できません',
     DATA_CONFLICT: '記録が食い違っています（管理者が確かめます）',
-    OUT_OF_RANGE: '本数か長さが範囲の外です',
+    OUT_OF_RANGE: '本数・長さ・生地幅のどれかが範囲の外です',
     BAD_DATE: '入荷日が正しくありません（今日より後の日は選べません）',
-    TOO_LONG: '仕入先・案件番号・備考のどれかが長すぎます',
+    TOO_LONG: '仕入先・案件番号・所有者・備考のどれかが長すぎます',
     ID_RETRY_EXHAUSTED: '番号を振れませんでした。もう一度押してください',
     SEQ_EXHAUSTED: 'この生地のロール番号を使い切りました（管理者に連絡してください）',
     TOO_LARGE: '一度に登録する量が多すぎます。本数を減らしてください',
@@ -223,9 +224,11 @@
     if (typeof e.initialUnits === 'number' && r.initialUnits !== e.initialUnits) return false;
     return true;
   }
-  var INFO_COLS = ['received_date', 'supplier', 'project_no', 'note']; // 列の名前の順（受け口の changedFields の順）
+  // 列の名前の順（受け口の changedFields の順）。あとの 3 つはロールの属性（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-6）
+  var INFO_COLS = ['received_date', 'supplier', 'project_no', 'note', 'owner', 'width_units', 'face_side'];
+  var WIDTH_COL = 'width_units'; // 変更後が数か "" の列（ほかは文字）
   /**
-   * 付帯情報の編集の結果の形（{ code: 'OK', rollId, version, historyId, changedFields }）。changedFields は 4 つの列の名前のうち 1 つ以上で、重ならない。
+   * 付帯情報の編集の結果の形（{ code: 'OK', rollId, version, historyId, changedFields }）。changedFields は 7 つの列の名前のうち 1 つ以上で、重ならない。
    * expect: { rollId, fields: 送った欄の列の名前の並び }（分からない欄は null）。送った欄と結果の欄が違えば成功の形ではない
    */
   function validEditResult(r, expect) {
@@ -527,8 +530,10 @@
     if (!shownValue(roll.rollLabel) || !shownValue(roll.fabricId) || !(roll.fabricChecking === true || shownValue(roll.fabricName))) return false;
     if (ROLL_STATUSES.indexOf(roll.status) < 0) return false;
     if (!finiteNumber(roll.version)) return false;
-    // 付帯情報の確認中（段 2 の補遺 第2部 §18 の 2）: 4 欄とも null だけが正しい（実際の空欄 "" と分ける）
-    if (roll.infoChecking === true && !(roll.receivedDate === null && roll.supplier === null && roll.projectNo === null && roll.note === null)) return false;
+    // 付帯情報の確認中（段 2 の補遺 第2部 §18 の 2）: 付帯 4 欄とロールの属性 3 つ（7 欄）とも null だけが正しい（実際の空欄 "" と分ける ── 基準 AC-RA-U-6）。
+    // 生地幅の選択肢・上限は見ない（上限の不備でも詳細を出す ── AC-RA-U-9）
+    if (roll.infoChecking === true && !(roll.receivedDate === null && roll.supplier === null && roll.projectNo === null && roll.note === null &&
+      roll.owner === null && roll.widthUnits === null && roll.faceSide === null)) return false;
     // 要確認のロールは入荷時長さも残量も出さない（受け口は null を返す ── 第2部 §18 の 1）。数との組は形の違う返事
     if (roll.status === 'needs_review') return roll.initialUnits === null && roll.remainingUnits === null;
     return finiteNumber(roll.initialUnits) && finiteNumber(roll.remainingUnits);
@@ -685,15 +690,28 @@
     if (r !== '') body.reason = r;
     return body;
   }
-  // 付帯 4 欄: [要求のキー, 列の名前, 見出し, 字数の上限（入荷日は形で見る）]
-  var INFO_FIELDS = [['receivedDate', 'received_date', '入荷日', null], ['supplier', 'supplier', '仕入先', INTAKE.MAX_TEXT], ['projectNo', 'project_no', '案件番号', INTAKE.MAX_TEXT], ['note', 'note', '備考', INTAKE.MAX_NOTE]];
+  // 付帯 4 欄とロールの属性 3 つ: [要求のキー, 列の名前, 見出し, 字数の上限（入荷日は形で、生地幅は範囲で、内表か外表かは 2 つの値で見る）]
+  var INFO_FIELDS = [['receivedDate', 'received_date', '入荷日', null], ['supplier', 'supplier', '仕入先', INTAKE.MAX_TEXT], ['projectNo', 'project_no', '案件番号', INTAKE.MAX_TEXT], ['note', 'note', '備考', INTAKE.MAX_NOTE],
+    ['owner', 'owner', '所有者', INTAKE.MAX_TEXT], ['widthUnits', 'width_units', '生地幅', null], ['faceSide', 'face_side', '内表か外表か', null]];
   function cellText(v) { return v === null || v === undefined ? '' : String(v); }
-  /** 編集の入力の初めの値（今の値を文字にして入れる ── 受け口は数・真偽をセルの値のまま返す。第2部 §15.3）。 */
+  /** 生地幅のセルの値を入力の値に（1 以上の整数はそのまま、ほかは "" ── 入れない）。 */
+  function widthOf(v) { return nonNegInt(v) && v >= 1 ? v : ''; }
+  /** 欄の今の値（入力と比べる形）: 生地幅は数か ""、ほかは文字。 */
+  function infoValueOf(roll, key) { return key === 'widthUnits' ? (roll ? widthOf(roll.widthUnits) : '') : (roll ? cellText(roll[key]) : ''); }
+  /**
+   * 編集の入力の初めの値（今の値を文字にして入れる ── 受け口は数・真偽をセルの値のまま返す。第2部 §15.3）。
+   * 生地幅は数か ""（基準 AC-RA-U-5）。所有者と内表か外表かは今の値の文字（値の無いロールは "" ── 画面は未選択で出す）。
+   */
   function infoFormOf(roll) {
     var f = {};
-    INFO_FIELDS.forEach(function (x) { f[x[0]] = roll ? cellText(roll[x[0]]) : ''; });
+    INFO_FIELDS.forEach(function (x) { f[x[0]] = infoValueOf(roll, x[0]); });
     return f;
   }
+  /**
+   * 入力の値を送る形に（そのまま ── 所有者も前後の空白を除かない。受け口は入れたままの文字を書くので、比べ・確かめ・送る値を
+   * 受け口の値と同じ文字にする（tg-rollattrs-build 第1巡 B1-1-2）。空白だけかの判定だけ ownerProblem が前後を除いて見る）。
+   */
+  function infoSendValue(key, v) { return v; }
   /**
    * 変えた欄（C0 4-4「変えた欄だけ送る」）。返す: [{ key, col, label, before, after }]。
    * base: 入力を開いた時点の値（infoFormOf）。渡せば、本人が開いた時点から変えた欄だけを数える（読み直してロールの値が変わっても、
@@ -701,11 +719,17 @@
    */
   function infoChanges(roll, form, base) {
     if (!roll || !form) return [];
+    // 生地幅の上限を読めない間は、生地幅を変えた欄に数えない（入力は出さず、残した値は消さない ── 上限が戻れば、残した値をその上限で確かめ直す。
+    // tg-rollattrs-build 第1巡 B1-1。基準 AC-RA-U-7）
+    var noWidth = widthSettingOf(roll).max === null;
     return INFO_FIELDS.filter(function (x) {
+      if (x[0] === 'widthUnits' && noWidth) return false;
       var v = form[x[0]];
-      return typeof v === 'string' && v !== cellText(roll[x[0]]) && (!base || v !== base[x[0]]);
+      if (!(typeof v === 'string' || (x[0] === 'widthUnits' && typeof v === 'number'))) return false;
+      v = infoSendValue(x[0], v);
+      return v !== infoValueOf(roll, x[0]) && (!base || v !== infoSendValue(x[0], base[x[0]]));
     })
-      .map(function (x) { return { key: x[0], col: x[1], label: x[2], before: cellText(roll[x[0]]), after: form[x[0]] }; });
+      .map(function (x) { return { key: x[0], col: x[1], label: x[2], before: infoValueOf(roll, x[0]), after: infoSendValue(x[0], form[x[0]]) }; });
   }
   /** 編集の入力の確かめ。返す: 押せない理由の文の並び。 */
   function infoProblems(roll, form, today, base) {
@@ -714,6 +738,10 @@
     var out = [];
     ch.forEach(function (c) {
       if (c.key === 'receivedDate') { if (c.after !== '' && (!calendarDate(c.after) || c.after > today)) out.push('入荷日は今日までの日です'); return; }
+      // ロールの属性 3 つ（受け口と同じ確かめ ── 基準 AC-RA-U-5）。上限はロールの返事の値（画面の定数にしない ── AC-RA-U-2）
+      if (c.key === 'widthUnits') { var wp = widthProblem(c.after, roll.maxWidthUnits); if (wp) out.push(wp); return; }
+      if (c.key === 'faceSide') { if (FACE_SIDES.indexOf(c.after) < 0) out.push('内表か外表かを選んでください'); return; }
+      if (c.key === 'owner') { var op = ownerProblem(c.after); if (op) out.push(op); return; }
       var max = INFO_FIELDS.filter(function (x) { return x[0] === c.key; })[0][3];
       if (c.after.length > max) out.push(c.label + 'は ' + max + ' 字までです');
     });
@@ -722,7 +750,10 @@
   /** 編集の確かめの行（変えた欄の前と後。空は「（空）」）。 */
   function infoLines(roll, form, base) {
     var shown = function (v) { return v === '' ? '（空）' : v; };
-    return infoChanges(roll, form, base).map(function (c) { return c.label + ': ' + shown(c.before) + ' → ' + shown(c.after); });
+    return infoChanges(roll, form, base).map(function (c) {
+      if (c.key === 'widthUnits') return c.label + ': ' + widthText(c.before) + ' → ' + widthText(c.after); // 生地幅は X.X m（空は「入れない」── 基準 AC-RA-U-5）
+      return c.label + ': ' + shown(c.before) + ' → ' + shown(c.after);
+    });
   }
   /** 編集の要求の本文。fields は変えた欄だけ（空にした欄は ""）。 */
   function editPayload(operationId, roll, form, reason, base) {
@@ -806,11 +837,69 @@
     t.setUTCFullYear(y, m - 1, d); // Date.UTC は年 0〜99 を 1900 年代に置き換えるので使わない（Codex 第1巡 R1-6）
     return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
   }
+  // ---- ロールの属性 3 つ（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-1〜AC-RA-U-7） ----
+  var OWNER_SELF = '自社';
+  var FACE_SIDES = ['内表', '外表'];
+  /** 生地幅の文（"" は「入れない」）。 */
+  function widthText(v) { return v === '' || v === null || v === undefined ? '入れない' : unitsText(v); }
+  /** 生地幅の確かめ（"" ＝ 入れないは通す。数は 1〜上限の整数。上限が無ければ数は送れない ── AC-RA-U-7）。問題が無ければ null。 */
+  function widthProblem(v, max) {
+    if (v === '') return null;
+    var hasMax = nonNegInt(max) && max >= 1;
+    if (!hasMax) return '生地幅の上限を読めないため、生地幅は入れられません（入れないを選んでください）';
+    if (!nonNegInt(v) || v < 1 || v > max) return '生地幅は 0.1 m〜' + unitsText(max) + ' です';
+    return null;
+  }
+  /** 所有者の確かめ（前後の空白を除いて空・長すぎる ── 受け口と同じ）。問題が無ければ null。 */
+  function ownerProblem(v) {
+    if (typeof v !== 'string' || v.trim() === '') return '所有者の名前を入れてください';
+    if (v.length > INTAKE.MAX_TEXT) return '所有者は ' + INTAKE.MAX_TEXT + ' 字までです';
+    return null;
+  }
+  /** 入荷登録の所有者の値（自社 か、「ほか」の名前を入れたまま ── 前後の空白も除かない。受け口が書く値と同じ。tg-rollattrs-build 第1巡 B1-2）。 */
+  function intakeOwner(form) { return form.ownerKind === 'self' ? OWNER_SELF : (typeof form.ownerName === 'string' ? form.ownerName : ''); }
   /**
-   * 入荷登録の入力の確かめ（登録を押せるか ── AC-U-I-2・AC-U-I-3・AC-U-I-5）。form: { count, lengths, receivedDate, supplier, projectNo, note }。today: YYYY-MM-DD。
-   * 返す: 空の配列（押せる）か、押せない理由の文の並び。
+   * 生地幅を＋／−で変えた次の値（AC-RA-U-1・AC-RA-U-7）: 入れない（""）からは 1 つ目の選択肢から（選択肢が無ければ 0.1 m から）。
+   * ほかは 0.1 m〜上限の外へは進めない（上限を超えた今の値から＋は進めない）。
    */
-  function intakeProblems(form, today) {
+  function widthStep(value, delta, choices, max) {
+    if (value === '') {
+      // 上限の内の 1 つ目の選択肢から（選択肢が上限を超える設定の食い違いでも、範囲の外の値を作らない）。無ければ 0.1 m から
+      var hasMax = nonNegInt(max) && max >= 1;
+      var first = Array.isArray(choices) ? choices.filter(function (c) { return nonNegInt(c) && c >= 1 && (!hasMax || c <= max); })[0] : undefined;
+      return first !== undefined ? first : 1;
+    }
+    var n = value + delta;
+    if (n < 1) n = 1;
+    if (delta > 0 && nonNegInt(max) && n > max) n = Math.max(max, value); // 上限で止める（上限を超えた今の値からは増やさない。減らす向きは範囲へ戻す途中でも進める）
+    return n;
+  }
+  /** 生地幅の選択肢のボタンの並び（入れないに戻すボタンを先に。選択肢が無ければそれだけ）。返す: [{ label, value }]。 */
+  function widthChoiceButtons(choices) {
+    var out = [{ label: '入れない', value: '' }];
+    if (Array.isArray(choices)) choices.forEach(function (c) { if (nonNegInt(c) && c >= 1) out.push({ label: unitsText(c), value: c }); });
+    return out;
+  }
+  /** 返事の生地幅の設定（{ choices, max }。choices は 0.1 m の整数の並びか null、max は 1 以上の整数か null）。 */
+  function widthSettingOf(d) {
+    var ok = d && Array.isArray(d.widthChoices) && d.widthChoices.length > 0 && d.widthChoices.every(function (c) { return nonNegInt(c) && c >= 1; });
+    return { choices: ok ? d.widthChoices.slice() : null, max: d && nonNegInt(d.maxWidthUnits) && d.maxWidthUnits >= 1 ? d.maxWidthUnits : null };
+  }
+  /** 入荷登録の初めの画面の確かめ（「長さを合わせる →」を押せるか ── AC-RA-U-1・AC-RA-U-2）。maxWidth: 返事の生地幅の上限（無ければ null）。 */
+  function intakeHeadProblems(form, maxWidth) {
+    var out = [];
+    if (!form) return ['入力がありません'];
+    if (form.ownerKind !== 'self') { var op = ownerProblem(form.ownerName); if (op) out.push(op); }
+    var wp = widthProblem(form.widthUnits, maxWidth);
+    if (wp) out.push(wp);
+    if (FACE_SIDES.indexOf(form.faceSide) < 0) out.push('内表か外表かを選んでください');
+    return out;
+  }
+  /**
+   * 入荷登録の入力の確かめ（登録を押せるか ── AC-U-I-2・AC-U-I-3・AC-U-I-5）。form: { count, lengths, receivedDate, supplier, projectNo, note, ownerKind, ownerName, widthUnits, faceSide }。today: YYYY-MM-DD。
+   * maxWidth: 返事の生地幅の上限（無ければ null ── 基準 AC-RA-U-2）。返す: 空の配列（押せる）か、押せない理由の文の並び。
+   */
+  function intakeProblems(form, today, maxWidth) {
     var out = [];
     if (!form) return ['入力がありません'];
     if (!nonNegInt(form.count) || form.count < 1 || form.count > INTAKE.MAX_COUNT) out.push('本数は 1〜' + INTAKE.MAX_COUNT + ' 本です');
@@ -820,12 +909,13 @@
     if (typeof form.supplier !== 'string' || form.supplier.length > INTAKE.MAX_TEXT) out.push('仕入先は ' + INTAKE.MAX_TEXT + ' 字までです');
     if (typeof form.projectNo !== 'string' || form.projectNo.length > INTAKE.MAX_TEXT) out.push('案件番号は ' + INTAKE.MAX_TEXT + ' 字までです');
     if (typeof form.note !== 'string' || form.note.length > INTAKE.MAX_NOTE) out.push('備考は ' + INTAKE.MAX_NOTE + ' 字までです');
-    return out;
+    return out.concat(intakeHeadProblems(form, maxWidth === undefined ? null : maxWidth));
   }
   /** 入荷登録の要求の本文（トークンは呼ぶ側が足す）。文字の欄は前後の空白を除く（受け口は文字の長さだけ見る）。 */
   function registerPayload(operationId, fabricId, form) {
     var t = function (v) { return typeof v === 'string' ? v.trim() : ''; };
-    return { kind: 'registerRolls', operationId: operationId, fabricId: fabricId, lengths: form.lengths.slice(), receivedDate: form.receivedDate, supplier: t(form.supplier), projectNo: t(form.projectNo), note: t(form.note) };
+    return { kind: 'registerRolls', operationId: operationId, fabricId: fabricId, lengths: form.lengths.slice(), receivedDate: form.receivedDate, supplier: t(form.supplier), projectNo: t(form.projectNo), note: t(form.note),
+      owner: intakeOwner(form), widthUnits: form.widthUnits, faceSide: form.faceSide }; // 3 つ（基準 AC-RA-U-3）
   }
   /** 登録の前の確かめの画面の行（AC-U-I-6）: 本数・1 本ずつの長さ・合計・付帯情報。std: 標準の長さ（無ければ null）。 */
   function intakeConfirmLines(form, std) {
@@ -837,6 +927,9 @@
     lines.push('仕入先: ' + (form.supplier.trim() || '（なし）'));
     lines.push('案件番号: ' + (form.projectNo.trim() || '（なし）'));
     lines.push('備考: ' + (form.note.trim() || '（なし）'));
+    lines.push('所有者: ' + intakeOwner(form)); // 3 行（基準 AC-RA-U-3）
+    lines.push('生地幅: ' + widthText(form.widthUnits));
+    lines.push('内表か外表か: ' + form.faceSide);
     return lines;
   }
   /**
@@ -847,7 +940,8 @@
     var lengths = [];
     for (var i = 0; i < count; i++) lengths.push(INTAKE.MAX_LENGTH_UNITS);
     var fill = function (n) { var s = ''; while (s.length < n) s += '試験の入力'; return s.slice(0, n); };
-    return { count: count, lengths: lengths, receivedDate: today, supplier: fill(INTAKE.MAX_TEXT), projectNo: fill(INTAKE.MAX_TEXT), note: fill(INTAKE.MAX_NOTE) };
+    // 所有者も上限いっぱい（「ほか」の名前 ── 基準 AC-RA-U-6a）。生地幅は入れない（上限は設定で変わる）・内表か外表かは外表
+    return { count: count, lengths: lengths, receivedDate: today, supplier: fill(INTAKE.MAX_TEXT), projectNo: fill(INTAKE.MAX_TEXT), note: fill(INTAKE.MAX_NOTE), ownerKind: 'other', ownerName: fill(INTAKE.MAX_TEXT), widthUnits: '', faceSide: '外表' };
   }
   var INTAKE_SERIES = [1, 3, 5, 8, 10]; // 物差しの本数（版 2026-12-09.s2c1.1）
   var INTAKE_SERIES_REPEAT = 3;
@@ -893,14 +987,14 @@
   var FABRIC_COLS = ['maker_item_no', 'fabric_name', 'color', 'default_supplier', 'standard_length_units', 'note']; // 生地の変更の changedFields の列（受け口 17_fabric.gs）
   var FABRIC_COL_LABEL = { maker_item_no: '品番', fabric_name: '生地名', color: 'カラー', default_supplier: '仕入先', standard_length_units: '標準の長さ', note: '備考' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
-  var COL_LABEL = { received_date: '入荷日', supplier: '仕入先', project_no: '案件番号', note: '備考', initial_length_units: '入荷時長さ' };
+  var COL_LABEL = { received_date: '入荷日', supplier: '仕入先', project_no: '案件番号', note: '備考', initial_length_units: '入荷時長さ', owner: '所有者', width_units: '生地幅', face_side: '内表か外表か' }; // あとの 3 つは基準 AC-RA-U-6
   /**
    * 履歴の 1 行（C0 ③ 3-4 ── 設計書 1.7-8: 日時・種別・前 → 後・増減・操作者・コメント）。withLabel: 生地の履歴のとき、ロール番号を先に出す。
    * 受け口の文字は文字のまま（textContent で入れる）。日時は受け口の ISO の文字の月日と時分だけを出す（端末の時計で直さない）。
    */
   /**
    * 履歴の changedFields が、その種別の形か（受け口 10_read.gs の changedFieldsOf_ と同じ決まり ── 基準 AC-H-追・AC-U-E-11）。
-   * 入荷時長さの訂正: initial_length_units だけで、変更前は 0 以上の整数・変更後は 1 以上の整数 ／ 属性変更: 付帯 4 欄の 1 つ以上で、変更前は文字・有限の数・真偽・変更後は文字 ／
+   * 入荷時長さの訂正: initial_length_units だけで、変更前は 0 以上の整数・変更後は 1 以上の整数 ／ 属性変更: 付帯 4 欄とロールの属性 3 つの 1 つ以上で、変更前は文字・有限の数・真偽・変更後は文字（生地幅だけは 1 以上の整数か ""）／
    * 生地の変更: 業務の 6 列の 1 つ以上で前後が違い、文字の 5 列は前後とも文字・標準の長さは変更前が空か 0 以上の整数で変更後が空か 1 以上の整数（段 4 の補遺 第13版 §8.4）
    */
   function changedFieldsValid(type, cf) {
@@ -910,7 +1004,8 @@
     if (type === 'initial_correction') return keys.length === 1 && keys[0] === 'initial_length_units' && nonNegInt(cf.initial_length_units[0]) && nonNegInt(cf.initial_length_units[1]) && cf.initial_length_units[1] >= 1;
     if (type === 'attribute_change') {
       var cell = function (x) { return typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && isFinite(x)); };
-      return keys.every(function (k) { return INFO_COLS.indexOf(k) >= 0 && cell(cf[k][0]) && typeof cf[k][1] === 'string'; });
+      var after = function (k, x) { return k === WIDTH_COL ? (x === '' || (nonNegInt(x) && x >= 1)) : typeof x === 'string'; };
+      return keys.every(function (k) { return INFO_COLS.indexOf(k) >= 0 && cell(cf[k][0]) && after(k, cf[k][1]); });
     }
     if (type === 'fabric_edit') {
       // 受け口 10_read.gs の changedFieldsS4_ と同じ（補遺 第13版 §8.4）: 文字の列は前後とも文字・標準の長さは変更前が空か 0 以上の整数で変更後が空か 1 以上の整数・前後が違う
@@ -1399,7 +1494,9 @@
     infoFormOf: infoFormOf, infoChanges: infoChanges, infoProblems: infoProblems, infoLines: infoLines, editPayload: editPayload, editFieldCols: editFieldCols, changedLabels: changedLabels,
     INTAKE: INTAKE, countStep: countStep, lengthStep: lengthStep, stdOf: stdOf, lengthsForCount: lengthsForCount, intakeLengthText: intakeLengthText, intakeNextLabel: intakeNextLabel,
     outOfTolerance: outOfTolerance, todayText: todayText, calendarDate: calendarDate, intakeProblems: intakeProblems, registerPayload: registerPayload, intakeConfirmLines: intakeConfirmLines,
-    longestIntakeForm: longestIntakeForm, INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,
+    longestIntakeForm: longestIntakeForm,
+    changedFieldsValid: changedFieldsValid, ownerProblem: ownerProblem, OWNER_SELF: OWNER_SELF, FACE_SIDES: FACE_SIDES, widthText: widthText, widthStep: widthStep, widthChoiceButtons: widthChoiceButtons, widthSettingOf: widthSettingOf, intakeHeadProblems: intakeHeadProblems, // 基準 AC-RA-U-*
+    INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
     newOperationId: newOperationId, unitsText: unitsText, stepValue: stepValue, canStep: canStep, saveTypeFor: saveTypeFor, canSave: canSave, adjustText: adjustText, reasonOk: reasonOk, savePayload: savePayload, formShape: formShape, saveFollowUp: saveFollowUp,
     rollStatusText: rollStatusText, rollEditable: rollEditable, fabricSummaryText: fabricSummaryText, deleteWaitText: deleteWaitText, saveButtonText: saveButtonText, defaultChosen: defaultChosen, zeroConfirmText: zeroConfirmText,

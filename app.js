@@ -80,9 +80,9 @@
     fabricId: null, rollId: null,
     roll: null, rollEpoch: undefined,
     fabric: null, fabricEpoch: undefined, // 生地詳細に出している生地と、それと組の世代（新しく読めたときだけ数。入荷登録の操作 ID に使う）
-    intake: null, // 入荷登録の入力 { fabricId, fabricName, fabricCode, std, active, step: 'head' | 0.. | 'confirm', form: { count, lengths, receivedDate, supplier, projectNo, note }, touched }
+    intake: null, // 入荷登録の入力 { fabricId, fabricName, fabricCode, std, active, step: 'head' | 0.. | 'confirm', form: { count, lengths, receivedDate, supplier, projectNo, note, ownerKind, ownerName, widthUnits, faceSide }, ws（生地幅の設定 { choices, max }）, touched }
     drafts: {}, // ロールごとの入力の下書き { adjusted, chosen, reason, base }
-    rollEdits: {}, // ロールごとの 2 つの操作の入力 { mode: 'initial'|'info'|null, initial, info: { receivedDate, supplier, projectNo, note }, infoBase（開いた時点の値）, reasons: { initial, info }, keeps: { initial, info }（残す印 ── 3-1） }（C0 ④ 4-3・4-4。サインインし直しでは保ち、本人を替えたら消す）
+    rollEdits: {}, // ロールごとの 2 つの操作の入力 { mode: 'initial'|'info'|null, initial, info: { receivedDate, supplier, projectNo, note, owner, widthUnits, faceSide }, infoBase（開いた時点の値）, ownerKind（'self'|'other'|null ── 所有者を選んだか）・ownerName, reasons: { initial, info }, keeps: { initial, info }（残す印 ── 3-1） }（C0 ④ 4-3・4-4。サインインし直しでは保ち、本人を替えたら消す）
     // 結果の分からない保存・入荷登録・入荷時長さの訂正・付帯情報の編集: { kind: 'save'|'register'|'correct'|'edit', sub, operationId, payload, rollId, fabricId, label, phase: 'sending'|'unknown'|'resendable', sends, seq, inflight }
     pending: null,
     aside: [], // 別の本人がサインインしたときに残した前の本人の保存（{ sub, operationId } だけ）
@@ -340,6 +340,7 @@
 
   // ---- 画面の切り替え ----
   var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master'];
+  var ATTR_RADIOS = ['in-owner-self', 'in-owner-other', 'in-face-in', 'in-face-out', 'info-owner-self', 'info-owner-other', 'info-face-in', 'info-face-out']; // ロールの属性の選び（基準 AC-RA-U-1・AC-RA-U-5）
   function showView(name) {
     var prevView = state.view; // 同じ画面の描き直し（印を立てたときの一覧の描き直しなど）では、画面を離れたときの片付けをしない（S4BUI2-R3-2）
     // 履歴を押した画面（ロール詳細・生地詳細）から別の種類の画面へ移った: 待っている履歴の返事も、出している履歴（読めなかった文を含む）も使わない
@@ -482,7 +483,10 @@
     ['master-form', 'photo-swap', 'photo-retired-box', 'photo-add', 'photo-retry', 'photo-note'].forEach(function (id) { show(id, false); });
     show('to-master', false);
     ['restore-reason', 'flag-memo'].forEach(function (id) { $(id).value = ''; });
-    ['corr-reason', 'info-date', 'info-supplier', 'info-project', 'info-note', 'info-reason'].forEach(function (id) { $(id).value = ''; });
+    ['corr-reason', 'info-date', 'info-supplier', 'info-project', 'info-note', 'info-reason', 'info-owner-name', 'in-owner-name'].forEach(function (id) { $(id).value = ''; });
+    ATTR_RADIOS.forEach(function (id) { $(id).checked = false; }); // ロールの属性 3 つの入力も前の本人のものを残さない（基準 AC-RA-U-5）
+    ['in-width-choices', 'in-width-steps', 'info-width-choices', 'info-width-steps'].forEach(function (id) { clear($(id)); });
+    ['in-width-value', 'info-width-value', 'intake-head-problems'].forEach(function (id) { setText(id, ''); });
     state.fabricStale = {};
     state.fabricMarks = {}; state.markAt = {}; state.counts = {}; state.fabricNames = {}; // 本人が替わったら印を全部外す（§8.6 の 3）
     state.fabric = null; state.fabricEpoch = undefined; state.intake = null; // 前の本人の入荷登録の入力を見せない（補遺 §2.3 の 3）
@@ -762,9 +766,16 @@
     // 残量: 要確認のロールは数を出さない（J-12）
     // 要確認のロールは入荷時長さも出さない（受け口は null ── 第2部 §18 の 1）。付帯情報の確認中は 4 欄を「確認中」（§18 の 2）
     var info = function (v) { return roll.infoChecking === true ? '確認中' : textOf(v); };
+    var attr = function (v, width) {
+      if (roll.infoChecking === true) return '確認中';
+      if (v === '' || v === null || v === undefined) return '未設定';
+      return width && typeof v === 'number' && v >= 1 && Math.floor(v) === v ? L.unitsText(v) : textOf(v);
+    };
     [['生地の記号', textOf(roll.fabricCode)], ['メーカー品番', textOf(roll.makerItemNo)], ['入荷時長さ', L.unitsText(roll.status === 'needs_review' ? null : roll.initialUnits)],
       ['残量', L.unitsText(roll.status === 'needs_review' ? null : roll.remainingUnits)], ['状態', L.rollStatusText(roll.status)], ['入荷日', info(roll.receivedDate)],
-      ['仕入先', info(roll.supplier)], ['案件番号', info(roll.projectNo)], ['備考', info(roll.note)]].forEach(function (p) {
+      ['仕入先', info(roll.supplier)], ['案件番号', info(roll.projectNo)], ['備考', info(roll.note)],
+      // ロールの属性 3 つ（基準 AC-RA-U-4）: 空は「未設定」、確認中は「確認中」、生地幅は X.X m
+      ['所有者', attr(roll.owner, false)], ['生地幅', attr(roll.widthUnits, true)], ['内表か外表か', attr(roll.faceSide, false)]].forEach(function (p) {
       var dt = document.createElement('dt'); dt.textContent = p[0];
       var dd = document.createElement('dd'); dd.textContent = p[1];
       dl.appendChild(dt); dl.appendChild(dd);
@@ -884,19 +895,90 @@
         el.disabled = locked;
       });
       $('info-date').max = L.todayText(Date.now());
+      renderInfoAttrs(roll, ed, locked);
       var ir = $('info-reason');
       if (ir.value !== ed.reasons.info) ir.value = ed.reasons.info;
       ir.disabled = locked;
       var ilines = $('info-lines');
       clear(ilines);
       L.infoLines(roll, ed.info, ed.infoBase).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ilines.appendChild(li); });
-      var iprobs = L.infoProblems(roll, ed.info, L.todayText(Date.now()), ed.infoBase);
+      var iprobs = infoProblemsOf(roll, ed);
       var nothing = L.infoChanges(roll, ed.info, ed.infoBase).length === 0;
-      setText('info-problems', nothing ? '' : iprobs.join('\n'));
-      show('info-problems', !nothing && iprobs.length > 0);
+      var ownerProb = infoOwnerProblem(ed); // 「ほか」を選んで名前が空のときは、値が変わっていなくても理由を出す（基準 AC-RA-U-5）
+      setText('info-problems', nothing ? (ownerProb || '') : iprobs.join('\n'));
+      show('info-problems', (!nothing && iprobs.length > 0) || !!ownerProb);
       $('info-send').disabled = sendLocked || iprobs.length > 0 || !L.reasonOk(ed.reasons.info);
       $('info-cancel').disabled = locked;
     }
+  }
+  // 付帯情報の編集のロールの属性 3 つ（基準 AC-RA-U-5・AC-RA-U-7）: 所有者と内表か外表かは選ぶ形、生地幅は選択肢と＋／−（上限はロールの返事の値）
+  function renderInfoAttrs(roll, ed, locked) {
+    if (ed.ownerKind === undefined) infoOwnerInit(ed);
+    $('info-owner-self').checked = ed.ownerKind === 'self';
+    $('info-owner-other').checked = ed.ownerKind === 'other';
+    $('info-owner-self').disabled = locked; $('info-owner-other').disabled = locked;
+    var nm = $('info-owner-name');
+    show('info-owner-name', ed.ownerKind === 'other');
+    if (nm.value !== ed.ownerName) nm.value = ed.ownerName;
+    nm.disabled = locked;
+    $('info-face-in').checked = ed.info.faceSide === '内表';
+    $('info-face-out').checked = ed.info.faceSide === '外表';
+    $('info-face-in').disabled = locked; $('info-face-out').disabled = locked;
+    var ws = L.widthSettingOf(roll);
+    // 上限が無い: 生地幅の入力を出さない（AC-RA-U-7）。残した値は消さない ── 変えた欄に数えないのは logic.js の infoChanges（tg-rollattrs-build 第1巡 B1-1）
+    show('info-width-row', ws.max !== null);
+    widthControls('info', ed.info.widthUnits, ws, locked, function (fn) {
+      var e = rollEditOf(roll.rollId);
+      if (!e || rollEditLocked(roll)) return;
+      e.info.widthUnits = fn(e.info.widthUnits);
+      renderRoll();
+    });
+  }
+  // 所有者の選びの初めの形（今の値が自社 → 自社、ほかの文字 → ほか（名前はその文字）、空 → 未選択）
+  function infoOwnerInit(ed) {
+    var v = ed.info.owner;
+    ed.ownerKind = v === L.OWNER_SELF ? 'self' : (typeof v === 'string' && v !== '' ? 'other' : null);
+    ed.ownerName = ed.ownerKind === 'other' ? v : '';
+  }
+  // 所有者「ほか」の名前が空（空白だけ）の確かめ（選んでいれば、値が前と同じでも見る ── 名前を空のまま「ほか」を選んだ形を送れる形にしない）。
+  // 長さは変えたときだけ見る（logic.js の infoProblems ── 変えていない長い名前は、ほかの欄の編集を止めない。tg-rollattrs-build 第1巡 B1-3）
+  function infoOwnerProblem(ed) { return ed.ownerKind === 'other' && (typeof ed.ownerName !== 'string' || ed.ownerName.trim() === '') ? L.ownerProblem(ed.ownerName) : null; }
+  // 編集の送れない理由（logic.js の infoProblems に、所有者の選びの確かめを足す）
+  function infoProblemsOf(roll, ed) {
+    var p = L.infoProblems(roll, ed.info, L.todayText(Date.now()), ed.infoBase);
+    var op = infoOwnerProblem(ed);
+    if (op && p.indexOf(op) < 0) p.push(op);
+    return p;
+  }
+  // 選んだ所有者を入力の値へ（未選択のときは開いた時点の値のまま ── 選ばなければ送らない）
+  function infoOwnerApply(ed) {
+    ed.info.owner = ed.ownerKind === 'self' ? L.OWNER_SELF : ed.ownerKind === 'other' ? ed.ownerName : ed.infoBase.owner;
+  }
+  // 生地幅の入力（入荷登録と編集で同じ ── 基準 AC-RA-U-1・AC-RA-U-5・AC-RA-U-7）: 値の文・選択肢のボタン（入れないを先に）・＋／−のボタン。
+  // change(fn): fn は今の値から次の値を返す。押した向きと値の変わる向きをそろえる（上限を超えた今の値から＋は押せない）
+  function widthControls(prefix, value, ws, locked, change) {
+    setText(prefix + '-width-value', L.widthText(value));
+    var cs = $(prefix + '-width-choices');
+    clear(cs);
+    L.widthChoiceButtons(ws.choices).forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = c.label;
+      b.disabled = locked || c.value === value || (c.value !== '' && ws.max !== null && c.value > ws.max);
+      b.addEventListener('click', function () { change(function () { return c.value; }); });
+      cs.appendChild(b);
+    });
+    var st = $(prefix + '-width-steps');
+    clear(st);
+    L.STEPS.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = s.label;
+      var nx = L.widthStep(value, s.delta, ws.choices, ws.max);
+      b.disabled = locked || nx === value || (value !== '' && ((s.delta > 0 && nx < value) || (s.delta < 0 && nx > value)));
+      b.addEventListener('click', function () { change(function (v) { return L.widthStep(v, s.delta, ws.choices, ws.max); }); });
+      st.appendChild(b);
+    });
   }
   function openRollEdit(mode) {
     var roll = state.roll;
@@ -904,11 +986,11 @@
     if (mode === 'initial' && roll.canCorrectInitial !== true) return;
     if (mode === 'info' && roll.canEditInfo !== true) return;
     var ed = rollEditOf(roll.rollId);
-    if (!ed) { ed = { mode: null, initial: roll.initialUnits, info: L.infoFormOf(roll), infoBase: L.infoFormOf(roll), reasons: { initial: '', info: '' }, keeps: { initial: false, info: false } }; state.rollEdits[roll.rollId] = ed; }
+    if (!ed) { ed = { mode: null, initial: roll.initialUnits, info: L.infoFormOf(roll), infoBase: L.infoFormOf(roll), reasons: { initial: '', info: '' }, keeps: { initial: false, info: false } }; infoOwnerInit(ed); state.rollEdits[roll.rollId] = ed; }
     // 開くたびに（別の入力から移ったときも）、その入力を今の値で作り直す。送って失敗と決まった・送る前に止めた入力だけは残す（3-1 ──
     // 開き直すと同じ値）。入力とコメントは 2 つの操作で別に持つ（片方を開いても、もう片方の残した入力は消えない）
     if (mode === 'initial' && ed.mode !== 'initial' && !ed.keeps.initial) { ed.initial = roll.initialUnits; ed.reasons.initial = ''; }
-    if (mode === 'info' && ed.mode !== 'info' && !ed.keeps.info) { ed.info = L.infoFormOf(roll); ed.infoBase = L.infoFormOf(roll); ed.reasons.info = ''; }
+    if (mode === 'info' && ed.mode !== 'info' && !ed.keeps.info) { ed.info = L.infoFormOf(roll); ed.infoBase = L.infoFormOf(roll); ed.reasons.info = ''; infoOwnerInit(ed); }
     ed.mode = mode;
     renderRoll();
   }
@@ -933,7 +1015,7 @@
       if (draftUnsaved(roll)) return;
       payload = L.correctPayload(operationId, roll, ed.initial, ed.reasons.initial);
     } else {
-      if (L.infoProblems(roll, ed.info, L.todayText(Date.now()), ed.infoBase).length > 0) return;
+      if (infoProblemsOf(roll, ed).length > 0) return;
       payload = L.editPayload(operationId, roll, ed.info, ed.reasons.info, ed.infoBase);
     }
     var kind = mode === 'initial' ? 'correct' : 'edit';
@@ -1274,14 +1356,21 @@
       var std = L.stdOf(f);
       state.intake = {
         fabricId: f.fabricId, fabricName: textOf(f.fabricName), fabricCode: textOf(f.fabricCode), std: std, step: 'head', touched: false, reached: 0, nextHeld: false,
-        form: { count: 1, lengths: L.lengthsForCount([], 1, std), receivedDate: today(), supplier: typeof f.defaultSupplier === 'string' ? f.defaultSupplier : '', projectNo: '', note: '' },
+        form: { count: 1, lengths: L.lengthsForCount([], 1, std), receivedDate: today(), supplier: typeof f.defaultSupplier === 'string' ? f.defaultSupplier : '', projectNo: '', note: '',
+          ownerKind: 'self', ownerName: '', widthUnits: '', faceSide: '' }, // 既定: 自社・入れない・未選択（基準 AC-RA-U-1）
       };
     }
+    // 生地幅の選択肢と上限は、いま出している生地詳細の返事から（開くたびに読み直した値へ ── 基準 AC-RA-R-3・AC-RA-U-2）。上限が無ければ生地幅は入れない（AC-RA-U-7）
+    var fd = state.fabricShown && state.fabricShown.d;
+    state.intake.ws = L.widthSettingOf(fd && fd.fabric && fd.fabric.fabricId === f.fabricId ? fd : null);
     result('');
     showView('intake');
     renderAll();
   }
   function intakeLocked() { return editLocked() || !state.intake; }
+  // 確かめ・確かめの行・送る本文に使う入荷登録の入力: 生地幅の上限が無い間は、生地幅を入れない（""）として扱う。残した値は消さない
+  // （上限が戻れば、残した値をその上限で確かめ直す ── tg-rollattrs-build 第1巡 B1-1。基準 AC-RA-U-7）
+  function intakeFormOf(it) { return it.ws && it.ws.max !== null ? it.form : Object.assign({}, it.form, { widthUnits: '' }); }
   function intakeChange(fn) {
     var it = state.intake;
     if (!it || intakeLocked()) return;
@@ -1299,7 +1388,7 @@
       return;
     }
     var locked = intakeLocked();
-    var form = it.form;
+    var form = intakeFormOf(it);
     setText('intake-title', nameFor(it.fabricId, 'title', it.fabricName + '（' + it.fabricCode + '）') + 'に入荷ロールを追加'); // 印の間は名前を出さない。外れたら 8 を満たす名前（§8.6 の 6 (d)）
     show('intake-head', it.step === 'head');
     show('intake-roll', typeof it.step === 'number');
@@ -1317,7 +1406,24 @@
         if (el.value !== form[x[1]]) el.value = form[x[1]];
         el.disabled = locked;
       });
-      $('intake-to-lengths').disabled = locked;
+      // ロールの属性 3 つ（基準 AC-RA-U-1・AC-RA-U-2）
+      $('in-owner-self').checked = form.ownerKind === 'self';
+      $('in-owner-other').checked = form.ownerKind === 'other';
+      $('in-owner-self').disabled = locked; $('in-owner-other').disabled = locked;
+      var on = $('in-owner-name');
+      show('in-owner-name', form.ownerKind === 'other');
+      if (on.value !== form.ownerName) on.value = form.ownerName;
+      on.disabled = locked;
+      $('in-face-in').checked = form.faceSide === '内表';
+      $('in-face-out').checked = form.faceSide === '外表';
+      $('in-face-in').disabled = locked; $('in-face-out').disabled = locked;
+      var ws = it.ws || { choices: null, max: null };
+      show('in-width-row', ws.max !== null);
+      widthControls('in', form.widthUnits, ws, locked, function (fn) { intakeChange(function (x) { x.form.widthUnits = fn(x.form.widthUnits); }); });
+      var hp = L.intakeHeadProblems(form, ws.max);
+      setText('intake-head-problems', hp.join('\n'));
+      show('intake-head-problems', hp.length > 0);
+      $('intake-to-lengths').disabled = locked || hp.length > 0; // 内表か外表かを選ぶまで進めない（AC-RA-U-1）
     } else if (typeof it.step === 'number') {
       var i = it.step;
       var len = form.lengths[i];
@@ -1343,7 +1449,7 @@
       var ul = $('intake-lines');
       clear(ul);
       L.intakeConfirmLines(form, it.std).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; ul.appendChild(li); });
-      var problems = L.intakeProblems(form, today());
+      var problems = L.intakeProblems(form, today(), it.ws ? it.ws.max : null);
       if (fabricMarked(it.fabricId)) problems.push('この生地は確認中です。確認が済んでから登録してください'); // §8.6 の 5・6 (d)
       else if (!intakeDetailOk(it.fabricId)) problems.push('生地を読み直してから登録してください'); // 外れても、8 を満たすその生地の詳細が無ければ送れない（§8.6 の 6 (d)）
       setText('intake-problems', problems.join('\n'));
@@ -1390,9 +1496,9 @@
   function sendRegister() {
     var it = state.intake;
     if (!it || intakeLocked() || it.step !== 'confirm' || state.pending || fabricMarked(it.fabricId)) return; // 印の間は送らない（§8.6 の 5）
-    if (L.intakeProblems(it.form, today()).length > 0 || !intakeDetailOk(it.fabricId)) return; // まだ送っていない入力は、8 を満たすその生地の詳細があるときだけ送る（§8.6 の 6 (d)）
+    if (L.intakeProblems(intakeFormOf(it), today(), it.ws ? it.ws.max : null).length > 0 || !intakeDetailOk(it.fabricId)) return; // まだ送っていない入力は、8 を満たすその生地の詳細があるときだけ送る（§8.6 の 6 (d)）
     var operationId = L.newOperationId(state.fabricEpoch, Date.now(), randomBytes());
-    var payload = L.registerPayload(operationId, it.fabricId, it.form);
+    var payload = L.registerPayload(operationId, it.fabricId, intakeFormOf(it));
     state.pending = { kind: 'register', sub: state.sub, operationId: operationId, payload: payload, rollId: null, fabricId: it.fabricId, label: intakeName(it) + ' ' + it.form.count + ' 本', labelStyle: 'name', labelTail: ' ' + it.form.count + ' 本', phase: 'sending', sends: 0, seq: 0, inflight: false, transmitted: false };
     result('');
     sendSave(); // 送る・答えの扱いは残量の保存と同じ（補遺 §2.1）。押した瞬間にボタンを押せない形にして「送っています…」を出す（sendForPending の renderAll）
@@ -3335,6 +3441,13 @@
         renderRoll();
       });
     });
+    // 付帯情報の編集のロールの属性（基準 AC-RA-U-5）: 所有者の選び・名前・内表か外表か
+    var infoEdit = function (fn) { var roll = state.roll; var ed = roll ? rollEditOf(roll.rollId) : null; if (!ed || ed.mode !== 'info' || rollEditLocked(roll)) return; fn(ed); infoOwnerApply(ed); renderRoll(); };
+    $('info-owner-self').addEventListener('change', function () { infoEdit(function (ed) { ed.ownerKind = 'self'; }); });
+    $('info-owner-other').addEventListener('change', function () { infoEdit(function (ed) { ed.ownerKind = 'other'; }); });
+    $('info-owner-name').addEventListener('input', function (e) { infoEdit(function (ed) { ed.ownerName = e.target.value; }); });
+    $('info-face-in').addEventListener('change', function () { infoEdit(function (ed) { ed.info.faceSide = '内表'; }); });
+    $('info-face-out').addEventListener('change', function () { infoEdit(function (ed) { ed.info.faceSide = '外表'; }); });
     // 復元・確認済みにする（段 3 の補遺 §8.4・§10）
     $('roll-history-more').addEventListener('click', function () { loadHistoryMore(); });
     $('restore-cancel').addEventListener('click', function () { dropRestore(); renderAll(); });
@@ -3353,7 +3466,13 @@
     [['in-date', 'receivedDate'], ['in-supplier', 'supplier'], ['in-project', 'projectNo'], ['in-note', 'note']].forEach(function (x) {
       $(x[0]).addEventListener('input', function (e) { var it = state.intake; if (!it || intakeLocked()) return; it.form[x[1]] = e.target.value; it.touched = true; });
     });
-    $('intake-to-lengths').addEventListener('click', function () { var it = state.intake; if (it && !intakeLocked()) { it.step = 0; renderIntake(); } });
+    // ロールの属性 3 つ（基準 AC-RA-U-1）
+    $('in-owner-self').addEventListener('change', function () { intakeChange(function (x) { x.form.ownerKind = 'self'; }); });
+    $('in-owner-other').addEventListener('change', function () { intakeChange(function (x) { x.form.ownerKind = 'other'; }); });
+    $('in-owner-name').addEventListener('input', function (e) { intakeChange(function (x) { x.form.ownerName = e.target.value; }); });
+    $('in-face-in').addEventListener('change', function () { intakeChange(function (x) { x.form.faceSide = '内表'; }); });
+    $('in-face-out').addEventListener('change', function () { intakeChange(function (x) { x.form.faceSide = '外表'; }); });
+    $('intake-to-lengths').addEventListener('click', function () { var it = state.intake; if (it && !intakeLocked() && L.intakeHeadProblems(intakeFormOf(it), it.ws ? it.ws.max : null).length === 0) { it.step = 0; renderIntake(); } });
     $('intake-next').addEventListener('click', intakeNext);
     $('intake-prev').addEventListener('click', intakePrev);
     $('intake-edit').addEventListener('click', intakePrev);
