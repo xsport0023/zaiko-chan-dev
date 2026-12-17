@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-rollattrs-1'; // 計画 zc-2026-12-rollattrs の R3（ロールの属性 3 つ ── 基準 rollattrs-acceptance 第4版 AC-RA-U-*）。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-uilook-1'; // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -445,12 +445,15 @@
   }
 
   /** 保存する残量の式（AC-U-W-13）。例「32.0 m − 1.0 m ＝ 31.0 m」。変えていなければ「32.0 m（変更なし）」。 */
+  // 残量のカードの行（見た目の基準 E-22 ── 3-3 A）: 変えていないときは操作の説明、変えたときは「前 → 後（増減）」
   function adjustText(current, adjusted) {
     if (typeof current !== 'number' || typeof adjusted !== 'number') return '';
-    if (adjusted === current) return unitsText(current) + '（変更なし）';
-    var sign = adjusted < current ? ' − ' : ' ＋ ';
-    return unitsText(current) + sign + unitsText(Math.abs(adjusted - current)) + ' ＝ ' + unitsText(adjusted);
+    if (adjusted === current) return 'ゲージかボタンで、使ったあとに残っている長さに合わせます';
+    var sign = adjusted < current ? '−' : '＋';
+    return unitsText(current) + ' → ' + unitsText(adjusted) + '（' + sign + unitsText(Math.abs(adjusted - current)) + '）';
   }
+  /** 長さの数だけ（「m」を付けない。大きい数字の欄 ── E-22・E-32）。数でなければ「確認中」。 */
+  function unitsNumber(u) { var t = unitsText(u); return / m$/.test(t) ? t.slice(0, -2) : t; }
 
   /** コメントの長さが上限の内か（空も可。AC-U-W-12）。 */
   function reasonOk(reason) {
@@ -962,7 +965,7 @@
   /** 生地の詳細に出す削除待ちの本数（C0 ③ 3-3。読むだけ。0 本・数でないときは空）。 */
   function deleteWaitText(f) {
     if (!f || f.checking || typeof f.deleteWaitCount !== 'number' || !(f.deleteWaitCount > 0)) return '';
-    return '0 m（削除待ち）' + String(f.deleteWaitCount) + ' 本 ── 戻すのは管理者（履歴から）';
+    return '使い切り（削除待ち）' + String(f.deleteWaitCount) + ' 本 ── 戻すのは管理者（履歴から）'; // 見た目の基準 E-12（U0 D-9）
   }
   /**
    * 保存ボタンの文（C0 ② 2-3 ── D-2）。減らすときは選んだ種別（既定は使用）、増やすときは訂正。押す前に種別が目に入るように。
@@ -1019,7 +1022,15 @@
     return false;
   }
   function historyLineText(it, withLabel) {
-    if (!it) return '';
+    var h = historyFields(it, withLabel);
+    if (!h) return '';
+    var line = [h.when, h.label, h.type, h.extra, h.nums, h.actor].filter(function (x) { return x !== ''; }).join('　');
+    if (h.reason !== '') line += '　「' + h.reason + '」';
+    return line;
+  }
+  /** 履歴の 1 件の項目（historyLineText と historyParts が同じ項目を使う ── 文を割り直さない）。返す: { when, label, type, extra, nums, actor, reason } か null。 */
+  function historyFields(it, withLabel) {
+    if (!it) return null;
     var at = typeof it.occurredAt === 'string' ? it.occurredAt : '';
     var m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(at);
     var when = m ? Number(m[1]) + '/' + Number(m[2]) + ' ' + m[3] + ':' + m[4] : at;
@@ -1050,12 +1061,13 @@
       extra = rm ? Number(rm[1]) + '月' + Number(rm[2]) + '日 ' + rm[3] + ':' + rm[4] + ' の変更の前へ'
         : rf.missing === true ? '元の行が見つかりません' : rf.invalid === true ? '元の行が食い違っています' : '';
     }
-    var parts = [when];
-    if (withLabel && it.rollLabel !== undefined && it.rollLabel !== null && it.rollLabel !== '') parts.push(String(it.rollLabel));
-    parts.push(type, extra, nums, String(it.actorName === undefined || it.actorName === null ? '' : it.actorName));
-    var line = parts.filter(function (x) { return x !== ''; }).join('　');
-    if (typeof it.reason === 'string' && it.reason !== '') line += '　「' + it.reason + '」';
-    return line;
+    return {
+      when: when,
+      label: withLabel && it.rollLabel !== undefined && it.rollLabel !== null && it.rollLabel !== '' ? String(it.rollLabel) : '',
+      type: type, extra: extra, nums: nums,
+      actor: String(it.actorName === undefined || it.actorName === null ? '' : it.actorName),
+      reason: typeof it.reason === 'string' ? it.reason : ''
+    };
   }
   /** 履歴の下に出す文（件数の上限・確かめ中の行を出していない）。返す: 文の並び。 */
   function historyNotes(data, count) {
@@ -1484,6 +1496,77 @@
   }
 
 
+  // ───────── 画面の見た目の仕上げ（計画 zc-2026-12-uilook の U3 ── 見た目の基準 第3版）─────────
+  /** 2 つ以上を「 ・ 」でつなぐ（空は除く）。 */
+  function dotJoin(parts) { return parts.filter(function (x) { return typeof x === 'string' && x !== ''; }).join(' ・ '); }
+  function strOf(v) { return v === undefined || v === null ? '' : String(v); }
+  /**
+   * 一覧の 1 行の部品（E-2・E-3）。生地の欄（fabricChecking）と数（checking・conflict）を別に扱う（伏せ方は今のまま）。
+   * 返す: { name, sub, total（数の文。数が確かなときだけ）, badge（'確認中' か '要確認'。数が確かなら ''）, gray（確認中の札か）}
+   */
+  function fabricRowParts(f) {
+    if (!f) return { name: '', sub: '', total: '', badge: '', gray: false };
+    var fc = f.fabricChecking === true;
+    var name = fc ? FABRIC_CHECKING_NAME : strOf(f.fabricName);
+    var numsOk = f.checking === false && typeof f.totalUnits === 'number' && typeof f.count === 'number';
+    var bits = fc ? [] : [strOf(f.color), strOf(f.fabricCode)];
+    if (numsOk) bits.push(String(f.count) + ' 本');
+    var sub = dotJoin(bits);
+    if (f.checking === true && f.conflict === true) sub = T.conflict;
+    return { name: name, sub: sub, total: numsOk ? unitsNumber(f.totalUnits) : '', badge: numsOk ? '' : f.conflict === true ? '要確認' : '確認中', gray: !numsOk && f.conflict !== true };
+  }
+  /** 生地詳細の見出しの 2 行目（E-10）: 「カラー ・ 記号 ・ 品番」。生地の欄の確認中は空。 */
+  function fabricHeadSub(f) { return !f || f.fabricChecking === true ? '' : dotJoin([strOf(f.color), strOf(f.fabricCode), strOf(f.makerItemNo)]); }
+  /**
+   * 検索（M-50）: 生地名・カラー・記号のどれかに q が含まれるか。大文字と小文字・全角と半角を区別しない（NFKC で揃える）。
+   * q が空なら全部。生地の欄の確認中の行は、q が在るときは出さない。
+   */
+  function foldText(t) { var x = strOf(t); try { x = x.normalize('NFKC'); } catch (e) { /* 古い端末: そのまま */ } return x.toLowerCase(); }
+  function fabricMatches(f, q) {
+    var k = foldText(q).trim();
+    if (k === '') return true;
+    if (!f || f.fabricChecking === true) return false;
+    return [f.fabricName, f.color, f.fabricCode].some(function (v) { return foldText(v).indexOf(k) >= 0; });
+  }
+  /**
+   * 目盛りの数（M-61・基準 第4版）。間は 10・20・50・100 m のうち、0 から入荷時の長さまでの内側の倍数（0 を含む）が 6 個以下になる最小のもの。
+   * 入荷時の長さが間の倍数でなければ端の値も出し、端との差が「間 × 省く割合」より小さい内側の数は省く。0 と端の値は省かない。
+   * 返す: [{ units, label, at（ゲージの左端からの割合 0〜1）, align（'start'・'center'・'end'）}]
+   */
+  var TICK_DROP_RATIO = 0.8; // 省く差の割合（U3 で幅 360 の全長さを測って決めた ── 基準 第4版 M-61・2026-12-17 ユーザー「A」）
+  var TICK_MAX_INNER = 6; // 内側の数の上限（同じ ── 11 では割合を 1.0 まで上げても重なった）
+  function ticksOf(initialUnits, ratio) {
+    var u = initialUnits;
+    if (typeof u !== 'number' || !(u >= 1)) return [];
+    var r = typeof ratio === 'number' ? ratio : TICK_DROP_RATIO;
+    var steps = [100, 200, 500, 1000];
+    var step = steps[steps.length - 1];
+    for (var i = 0; i < steps.length; i++) { if (Math.floor(u / steps[i]) + 1 <= TICK_MAX_INNER) { step = steps[i]; break; } }
+    var out = [];
+    var label = function (v, whole) { return whole ? String(v / 10) : (v / 10).toFixed(1); };
+    for (var v = 0; v <= u; v += step) {
+      if (v !== 0 && v !== u && u % step !== 0 && u - v < step * r) continue; // 端の近くの内側の数は省く（0 は省かない）
+      out.push({ units: v, label: label(v, true) });
+    }
+    if (u % step !== 0) out.push({ units: u, label: label(u, false) });
+    return out.map(function (t, k) { return { units: t.units, label: t.label, at: t.units / u, align: k === 0 ? 'start' : k === out.length - 1 ? 'end' : 'center' }; });
+  }
+  /** 入荷登録を離れるときの確かめの文（E-35 ── 4-5 A）。 */
+  function intakeLeaveText(name, count) { return strOf(name) + ' の入荷登録（' + String(count) + ' 本）はまだ登録していません。入力を破棄して移りますか？'; }
+  /**
+   * 履歴の 1 件を 2 行に分ける（E-42）。項目は historyLineText と同じ（落とさない）。
+   * 返す: { l1: [日時, ロール番号, 種別, 前 → 後（増減）], type, l2: [添え, 「理由」, 誰が] }（空は除く）
+   */
+  function historyParts(it, withLabel) {
+    var h = historyFields(it, withLabel);
+    if (!h) return { at: '', label: '', nums: '', l1: [], type: '', l2: [] };
+    return {
+      at: h.when, label: h.label, nums: h.nums, // 1 行目は 日時・ロール番号・（札）・前→後 の順（E-42）── 札は app.js が label の後に挿す
+      l1: [h.when, h.label, h.nums].filter(function (x) { return x !== ''; }), type: h.type,
+      l2: [h.extra, h.reason !== '' ? '「' + h.reason + '」' : '', h.actor].filter(function (x) { return x !== ''; })
+    };
+  }
+
   return {
     promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, rollIdentified: rollIdentified, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete, patchFabricMemo: patchFabricMemo,
     UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
@@ -1513,5 +1596,8 @@
     photoNoteText: photoNoteText, photoReadText: photoReadText, photoDataValid: photoDataValid, photosOf: photosOf, retiredLine: retiredLine,
     fabricNoteText: fabricNoteText, stdFromText: stdFromText, stdToText: stdToText, fabricFormProblems: fabricFormProblems, fabricRegisterPayload: fabricRegisterPayload, fabricEditFields: fabricEditFields,
     fabricEditPayload: fabricEditPayload, fabricActivePayload: fabricActivePayload, photoPayload: photoPayload,
+    // 画面の見た目の仕上げ（U3）
+    unitsNumber: unitsNumber, fabricRowParts: fabricRowParts, fabricHeadSub: fabricHeadSub, fabricMatches: fabricMatches, ticksOf: ticksOf, TICK_DROP_RATIO: TICK_DROP_RATIO,
+    intakeLeaveText: intakeLeaveText, historyParts: historyParts,
   };
 });

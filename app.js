@@ -70,7 +70,7 @@
     counts: {}, // 生地 ID → 数を持つ返事のうち、いちばん後に送った要求の返事の数 { serial, vals }（§8.6 の 9。届いた順では決めない）
     markAt: {}, // 生地 ID → 最後に印を立てた（上げた）時点の要求の番号（印が外れても忘れない。本人が替わったら捨てる ── §8.6 の 2・8）
     fabricMarks: {}, // 生地の確認中の印（生地 ID → 立てた時点のいちばん新しい要求の番号 ── 補遺 §8.6）
-    s4Write: 0, fabricStale: {}, // 生地マスタ・写真の書き込みが変えた（かもしれない）回数と、読み直しが通っていない生地（S4BUI-R2-8）
+    s4Write: 0, fabricStale: {}, rereadTarget: null, rereadNav: null, // 生地マスタ・写真の書き込みが変えた（かもしれない）回数と、読み直しが通っていない生地（S4BUI-R2-8）
     histAfterNav: null, // { n, rollId }: 番号 n の画面の読み取り（そのロールの読み直し）が終わったら、履歴を先頭から読む（R3-1）。同じロールの読み取りが後から始まったら、その番号へ引き継ぐ
     signing: false, // サインインの返事を待っているか
     authed: false, // いまの区切りで、受け口がサインインを通したか（偽の間は、サインインのほかに何も送らない）
@@ -114,7 +114,8 @@
   function setText(id, s) { $(id).textContent = s === null || s === undefined ? '' : String(s); }
   function show(id, on) { $(id).hidden = !on; }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
-  function msg(s) { setText('msg', s); show('msg', !!s); }
+  // kind: 出し元（§5.1）。'read' ＝ 読み込みの文・読み込みの失敗の文・読んだ中身の文（K-5 ── 移ると消す）。無ければ消さない（K-6）
+  function msg(s, kind, tone) { setText('msg', s); show('msg', !!s); state.msgKind = s ? (kind || null) : null; $('msg').className = 'msg' + (s && tone === 'bad' ? ' bad' : ''); } // tone 'bad': 失敗の文（E-52）
   // 結果の文の生地名（NAME_MARK の所）は、出すときに印を見て入れる（§8.6 の 6 (e)）。src: 名前を持つ保存
   var NAME_MARK = '\u0001';
   // 登録の結果の記号（CODE_MARK の所）も、出すときに 8 で決める（code: { fabricId, serial ── 保存（照会は照会）の要求の番号, code }。満たさなければ括弧ごと出さない ── §8.6 の 4・8）
@@ -126,7 +127,33 @@
     return s;
   }
   function refreshResultName() { var rn = state.resultNamed; if (rn && rn.seq === state.resultSeq) setText('result', namedText(rn.text, rn.p, rn.code)); }
-  function result(s, src, code) { state.resultSeq += 1; state.rereadPrompt = null; state.resultNamed = typeof s === 'string' && ((src && s.indexOf(NAME_MARK) >= 0) || (code && s.indexOf(CODE_MARK) >= 0)) ? { text: s, p: src, code: code || null, seq: state.resultSeq } : null; setText('result', namedText(s, src, code)); show('result', !!s); clear($('result-rolls')); show('result-rolls', false); } // 文を書き換えたら、読み直しを促す文の印と、登録で作ったロールの道も外す
+  function result(s, src, code) { state.resultSeq += 1; state.rereadPrompt = null; state.resultNamed = typeof s === 'string' && ((src && s.indexOf(NAME_MARK) >= 0) || (code && s.indexOf(CODE_MARK) >= 0)) ? { text: s, p: src, code: code || null, seq: state.resultSeq } : null; setText('result', namedText(s, src, code)); show('result', !!s); clear($('result-rolls')); show('result-rolls', false); state.resultKind = null; $('result').className = 'msg'; } // 文を書き換えたら、読み直しを促す文の印と、登録で作ったロールの道も外す
+  // 結果の欄の出し元（§5.1）: 'read' ＝ 読み取りの見つからない・食い違い（K-7）、'op' ＝ 生地・写真・印の操作（K-8）。どちらも移ると消す
+  function resultAs(kind, s, src, code) { result(s, src, code); state.resultKind = s ? kind : null; }
+  function resultBad(kind, s) { resultAs(kind, s); markBad(); } // 失敗の文（E-52）
+  function markOk() { $('result').className = 'msg ok'; } // 成功の知らせ（E-50）
+  function markBad() { if ($('result').textContent) $('result').className = 'msg bad'; } // 失敗の知らせ（E-52）
+  // 操作の結果の色（E-50・E-52 ── tg-uilook-build 第1巡 B1-6）: 成功は teal、失敗と決まった・操作の食い違いは danger、結果が分からない・確かめられないは gray（E-53）
+  // p: その結果の保存。受け付けられずに終わった（次の操作が無い）は、保存を手放したとき（結果を待つ帯が残らない）だけ失敗（B2-2）。
+  // 送り直しの返事で最初の送りの結果がまだ決まらない（帯が残る）・確かめ中の説明（E-53）・送り直せる・サインインし直す・結果が分からないは gray
+  function markOutcome(o, p) {
+    if (!$('result').textContent || !o) return;
+    if (o.outcome === 'success') markOk();
+    else if (o.outcome === 'failed' || o.outcome === 'mismatch') markBad();
+    else if (o.outcome === 'notAccepted' && o.next === 'none' && o.text !== L.TEXT.checking && (!p || state.pending !== p)) markBad();
+  }
+  // 人が画面を移る操作を受けた（§5.1 ── サインインの画面とサインインのあとに自動で開く画面への移りは数えない）: 移ると消す文だけを消す
+  function navStart() {
+    if (state.resultKind === 'read' || state.resultKind === 'op') result('');
+    if (state.msgKind === 'read') msg('');
+  }
+  // 移ってよいか（離れる確かめ）を決め、移ると決まって行き先が今の画面と違うときだけ、読み取りと操作の文を消す（§5.1）。
+  // 確かめで取り消したとき・同じ画面の読み直しでは消さない（tg-uilook-build 第1巡 B1-4）
+  function moveOk(target) {
+    if (!leaveRollOk()) return false;
+    if (state.view !== 'signin' && target !== shownTarget()) navStart(); // サインインの直後に読む一覧は人の移りではない（照会の結果を残す ── §5.1 の例外）
+    return true;
+  }
   function textOf(v) { return v === null || v === undefined ? '' : String(v); }
   function fabricNameOf(x) { return x && (x.fabricChecking === true || fabricMarked(x.fabricId)) ? L.FABRIC_CHECKING_NAME : textOf(x && x.fabricName); } // 生地の確認中は生地名の代わりに印（段 4 の補遺 §8.2）
   function randomBytes() { var b = new Uint8Array(16); window.crypto.getRandomValues(b); return b; }
@@ -285,7 +312,12 @@
     var mark = state.cacheMark;
     // 印の付いた画面の新しい中身は、この読み取りが追い越したので来ない（別の先）／ 同じ先を読み直す
     if (mark) setCacheMark({ target: mark.target, at: mark.at, failed: mark.target !== target });
-    msg('読んでいます…');
+    // 書き込みのあとの自動の読み直し（refreshAfterWrite・生地マスタと写真の結果のあとに読む先）は「読み直しています…」（V-2・F-1）。人が開いた読み取りは今のまま
+    var rr = state.rereadTarget;
+    var rereading = !!rr && rr.t === target && rr.nav === n - 1; // 決めた直後に送った読み取りだけ（送らずに終わったときの印を、あとの読み取りに持ち越さない）
+    state.rereadTarget = null;
+    state.rereadNav = rereading ? n : null;
+    msg(rereading ? '読み直しています…' : '読んでいます…', 'read');
     if (memo && memo.entry && target !== shownTarget()) { memo.show(memo.entry.data, memo.entry.at, memo.entry.serial); setCacheMark({ target: target, at: memo.entry.at, failed: false }); }
     renderAll();
     return callApi(withToken(body)).then(function (r) {
@@ -333,9 +365,11 @@
     if (!a || state.navLoading) return;
     state.afterNav = null;
     if (!canAct()) return;
+    // 書き込みのあとの読み直し（afterNav を立てるのは生地マスタ・写真の結果だけ）: 「読み直しています…」（V-2）。生地マスタは master-note が出す
     if (state.view === 'master') readMaster();
-    else if (state.view === 'fabric' && state.fabricId && (!a.fabricId || state.fabricId === a.fabricId)) readFabric(state.fabricId);
-    else if (state.view === 'list') readList();
+    else if (state.view === 'fabric' && state.fabricId && (!a.fabricId || state.fabricId === a.fabricId)) { state.rereadTarget = { t: 'getFabric:' + state.fabricId, nav: state.nav }; readFabric(state.fabricId); }
+    else if (state.view === 'list') { state.rereadTarget = { t: 'listFabrics:', nav: state.nav }; readList(); }
+    state.rereadTarget = null; // 送らずに終わったときも、あとの読み取りに持ち越さない
   }
 
   // ---- 画面の切り替え ----
@@ -355,7 +389,25 @@
     if (name !== 'master') state.master.editWait = null; // 生地マスタを離れた: 待っている直す詳細の返事を使わない（戻って続けた登録の入力を替えない ── S4BUI-R2-3）
     if (name !== 'fabric' && name !== 'list') dropPhotoWaits(false); // 写真を出さない画面へ移った: まだ送っていない写真を読まない（S4BUI-R1-8）
     show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
+    renderTopbar();
     renderPendingBar();
+  }
+  // 上の帯（M-30）: 一覧とサインインはアイコンと「在庫ちゃん」、ほかは戻ると画面名。名乗りの行は一覧でだけ（M-31）
+  var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'] };
+  function renderTopbar() {
+    var t = Object.prototype.hasOwnProperty.call(TOPBAR, state.view) ? TOPBAR[state.view] : null;
+    ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
+    show('topbar-brand', !t);
+    $('topbar').className = t ? 'topbar' : 'topbar home';
+    setText('topbar-title', t ? t[1] : '在庫ちゃん');
+    show('switch-account', !!state.switchOn && state.view === 'list');
+    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden);
+  }
+  // 下の固定の帯（M-37）: 帯の高さの分だけ本文の下に余白を取る（本文の最後が帯に隠れない）
+  function fitDock() {
+    var d = ['dock-roll', 'dock-intake', 'dock-fabric'].map($).filter(function (e) { return !e.hidden && e.parentNode && !e.parentNode.hidden; })[0];
+    var hgt = d && typeof d.offsetHeight === 'number' ? d.offsetHeight : 0;
+    if (document.body && document.body.style) document.body.style.paddingBottom = hgt > 0 ? (hgt + 12) + 'px' : '';
   }
   // 受け口が期限切れ・トークンの形の拒否で断った: ここから、サインインが通るまで何も送らない（画面は残して変えさせない ── 入力は下書きに残る）
   // noPrompt: 自動のサインインを試さない（「別のアカウントに替える」── 同じアカウントで自動で入り直さないように）
@@ -365,7 +417,7 @@
     msg(text);
     show('signin', true);
     setText('signin-text', text);
-    show('switch-account', false);
+    state.switchOn = false; show('switch-account', false);
     if (!noPrompt && !state.noAutoPrompt) tryPrompt(); // 期限切れのあとも、前に使ったアカウントで自動で入り直せるか試す（C0 ② 2-1）。別のアカウントに替える途中は試さない
   }
   // 受け口が管理者の画面を拒んだ（いまの区切りの中で）: あとの一覧でも導線を出さない（C2-R17・R19）。戻すのは、受け口が管理者としてサインインを通したときだけ
@@ -388,7 +440,7 @@
     clearAdmin();
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 生地マスタも閉じる（段 4）
     clear($('master-list'));
-    if (state.view === 'admin' || state.view === 'master') { showView('list'); msg(L.TEXT.forbidden); }
+    if (state.view === 'admin' || state.view === 'master') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
   }
   // 管理者だけの操作を、今の本人への直接の答えで拒まれた（S4BUI-R1-10）: 管理者の導線・管理者の一覧・退避の写真・入れ替えの選択を止める。
   // 生地マスタの入力は残す（§10 ── 送れなくする: masterLocked）。戻すのは、受け口が管理者としてサインインを通したときだけ（denyAdmin と同じ）
@@ -405,7 +457,7 @@
   // 読み取りの失敗の扱い（文を出す。期限切れ・トークンの形の拒否ならサインインし直しを求める）
   function readFailed(o) {
     if (o.kind === 'expired' || o.kind === 'reauth') { needSignin(o.text); return; }
-    msg(o.text);
+    msg(o.text, o.kind === 'forbidden' ? null : 'read', o.kind === 'checking' ? null : 'bad'); // 権限の文は残す（K-6）。読み取りの失敗は danger（E-52）、確かめ中の説明は gray（E-53 ── B3-2）
     // 管理者の画面を拒まれた（受け口の権限が現場）: 一時的な失敗と分け、導線を消し、管理者の一覧にいれば閉じる（C2-R14）
     if (o.kind === 'forbidden') denyAdmin(); // 管理者の一覧にいれば閉じる（文は上で出した拒否の文と同じ）
     // まだどの画面も出していない（サインインの直後）なら、一覧の画面（読み直すボタン）を出して、もう一度押せるようにする
@@ -500,6 +552,11 @@
     clearAdmin();
     ['fabric-title', 'fabric-summary', 'fabric-note', 'roll-title', 'who', 'dev-out', 'pending-text', 'adjusted', 'mf-title'].forEach(function (id) { setText(id, ''); });
     show('fabric-note', false);
+    // 見た目の基準で足した部品も前の本人のものを残さない。検索の語は次の人の一覧を絞らない（M-50・M-51 ── tg-uilook-build 第1巡 B1-1）
+    $('list-search').value = '';
+    ['list-count', 'fabric-sub', 'fabric-deletewait', 'fabric-rolls-count', 'roll-sub', 'roll-tag', 'intake-sub', 'adjust-note', 'adjust-initial'].forEach(function (id) { setText(id, ''); });
+    ['list-nomatch', 'fabric-deletewait'].forEach(function (id) { show(id, false); });
+    ['fabric-head-thumb', 'gauge-ticks'].forEach(function (id) { clear($(id)); });
     clear($('mf-type')); // 前の本人の生地マスタの種類・見出しを残さない（S4BUI-R1-9）
     $('reason').value = '';
     showView('signin');
@@ -524,7 +581,7 @@
     state.gen += 1; // 区切りの前に送ったどの返事も、もう効かせない（読み取り・保存・照会・開発用の印・「詳しく」）
     devSeparate();
     state.authed = false;
-    show('switch-account', false);
+    state.switchOn = false; show('switch-account', false);
     dropPhotoWaits(true); // 待っている写真の読み取りも切り離す（同じ本人でも、今の枠の分を読み直す ── S4BUI-R1-8）
     var rf = state.master.form;
     if (rf && rf.refreshing === true) rf.problems = [REFRESH_FAIL]; // 競合のあとの読み直しは区切りで捨てる: 開き直した生地マスタに理由を出す（返事の順によらない ── S4BUI-R2-6）
@@ -539,6 +596,7 @@
         : p.kind === 'restore' ? '復元は送る前に止めました（サインインし直したため）。もう一度、履歴の「この変更の前へ戻す」から操作してください' // 復元の入力は画面を閉じると閉じる（clearHistory）
         : p.kind === 'resolve' ? '印の確認は送る前に止めました（サインインし直したため）。もう一度、印の「確認済みにする」から操作してください' // 管理者の画面を開き直すと印の入力は閉じる（clearAdmin）
         : L.writeNoun(p.kind) + 'は送る前に止めました（サインインし直したため）。入力は残っています。もう一度送ってください');
+      if (p.kind === 'resolve' || L.isS4Kind(p.kind)) state.resultKind = 'op'; // 印の確認・生地マスタ・写真の止めた文は移ると消す（K-8）
       if (p.kind === 'correct' || p.kind === 'edit') { var ke = rollEditOf(p.rollId); if (ke) ke.keeps[p.kind === 'correct' ? 'initial' : 'info'] = true; }
     } else if (p) { p.inflight = false; if (p.phase === 'sending') p.phase = 'unknown'; } // 保存の返事は捨てた。結果は、通ったあと元の ID で照会して決める
     if (state.view !== 'signin') state.resumeView = state.view; // 戻る先（下書きはロールごとに残っている）
@@ -554,7 +612,9 @@
       state.signing = false;
       note(r);
       var o = L.signinOutcome(r.transport, codeOf(r));
-      if (o.kind !== 'ok') { msg(o.text); setText('signin-text', o.text); show('signin', true); renderAll(); return; }
+      // サインインの失敗も danger（B2-2）
+      if (o.kind !== 'ok') { msg(o.text, null, o.kind === 'checking' ? null : 'bad'); // 確かめ中の説明は gray（E-53 ── B3-2）
+        setText('signin-text', o.text); show('signin', true); renderAll(); return; }
       var d = dataOf(r);
       // 返事に添えた生地一覧（AC-E-13 ── すでにひもづいた本人のとき）。一覧へ進むときは、これを出して一覧の読み取りを送らない（AC-U-S-1 第9版）
       var listed = L.listDataComplete(d) ? d.fabrics : null; // 欠けた一覧は使わず、今のとおり一覧を読む
@@ -569,7 +629,7 @@
       show('to-admin', isAdmin);
       if (!isAdmin) clearAdmin();
       show('signin', false);
-      show('switch-account', true);
+      state.switchOn = true; show('switch-account', state.view === 'list');
       state.noAutoPrompt = false;
       msg('');
       // 前に残した、この本人の保存は、受け口がサインインを通したあとで戻す（操作 ID だけ。照会で結果を決める ── C2-R8）
@@ -604,7 +664,7 @@
 
   // ---- 生地一覧（AC-U-R-1・AC-U-R-2） ----
   function loadList() {
-    if (!canAct() || !leaveRollOk()) return Promise.resolve(false);
+    if (!canAct() || !moveOk('listFabrics:')) return Promise.resolve(false);
     return readList();
   }
   function readList() {
@@ -628,28 +688,59 @@
         var li = document.createElement('li');
         var b = document.createElement('button');
         b.type = 'button';
-        var name = document.createElement('div'); name.className = 'label'; name.textContent = fabricNameOf(f); // 生地の確認中（段 4 の補遺 §8.1）
-        var sub = document.createElement('div'); sub.className = 'muted'; sub.textContent = (f.fabricChecking === true ? '' : textOf(f.fabricCode) + '　') + L.fabricSummaryText(f);
-        // 一覧の小さい写し（§8.1 ── 表示中の一番小さい slot の写真。読めない枠は文を出さず、画像を出さないだけ）
+        b.className = 'rowbtn fabric-row';
+        var parts = L.fabricRowParts(f); // 生地の欄と数を別に扱う（見た目の基準 E-2・E-3）
+        if (f.fabricChecking !== true && fabricMarked(f.fabricId)) { parts.name = L.FABRIC_CHECKING_NAME; parts.sub = parts.sub.split(' ・ ').filter(function (x) { return / 本$/.test(x); }).join(''); } // 印の間も名前・カラー・記号を伏せる
+        // 一覧の小さい写し（§8.1・M-42 ── 表示中の一番小さい slot の写真。読めない枠・写真の無い生地は空の四角）
+        var th = document.createElement('span'); th.className = 'thumb';
         if (f.fabricChecking !== true && typeof f.photoThumbId === 'string' && f.photoThumbId !== '') { // 確認中の生地の写真は読まない（AC-U-FC-1）
-          var img = document.createElement('img'); img.alt = ''; img.hidden = true; img.style.maxWidth = '64px'; img.style.maxHeight = '64px'; img.style.float = 'right';
-          b.appendChild(img);
+          var img = document.createElement('img'); img.alt = ''; img.hidden = true;
+          th.appendChild(img);
           wantPhoto(f.fabricId, f.photoThumbId, 'thumb', img, null);
         }
-        b.appendChild(name); b.appendChild(sub);
-        b.addEventListener('click', function () { b.className = 'pressed'; openFabric(f.fabricId); }); // 押した手ごたえ（C0 ③ 3-2）
+        var mid = document.createElement('span');
+        var name = document.createElement('span'); name.className = 'fname'; name.textContent = parts.name; name.style.display = 'block';
+        var sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = parts.sub; sub.style.display = 'block';
+        mid.appendChild(name); mid.appendChild(sub);
+        var amt = document.createElement('span'); amt.className = 'amount';
+        if (parts.total) {
+          var lab = document.createElement('span'); lab.className = 'sub'; lab.textContent = '総残量';
+          var num = document.createElement('span'); num.className = 'total'; num.textContent = parts.total;
+          var unit = document.createElement('span'); unit.className = 'unit'; unit.textContent = 'm';
+          amt.appendChild(lab); amt.appendChild(num); amt.appendChild(unit);
+        } else {
+          var tg = document.createElement('span'); tg.className = 'tag ' + (parts.gray ? 'gray' : 'amber'); tg.textContent = parts.badge;
+          amt.appendChild(tg);
+        }
+        var chev = document.createElement('span'); chev.className = 'chev'; chev.textContent = '›'; chev.setAttribute('aria-hidden', 'true');
+        b.appendChild(th); b.appendChild(mid); b.appendChild(amt); b.appendChild(chev);
+        b.addEventListener('click', function () { b.className = 'rowbtn fabric-row pressed'; openFabric(f.fabricId); }); // 押した手ごたえ（C0 ③ 3-2）
         li.appendChild(b);
+        // 検索で絞る（M-50）。名前を伏せている行（生地の欄の確認中・印の間）は、元の名前・カラー・記号で当たらないよう、確認中の形で持たせる
+        li.zcFabric = fabricMarked(f.fabricId) ? { fabricChecking: true } : f;
         list.appendChild(li);
       });
-      if (fabrics.length === 0 && !fromMemo) msg('生地がありません');
+      if (fabrics.length === 0 && !fromMemo) msg('生地がありません', 'read');
       show('to-admin', state.adminAllowed);
       show('to-master', state.adminAllowed); // 生地マスタ（段 4 ── 管理者だけ）
       showView('list');
+      applySearch();
+  }
+  // 検索（M-50）と件数（M-51）: 画面の中で絞る（受け口は変えない）
+  function applySearch() {
+    var q = $('list-search').value || '';
+    var rows = $('fabric-list').children;
+    var shown = 0;
+    for (var i = 0; i < rows.length; i++) { var on = L.fabricMatches(rows[i].zcFabric, q); rows[i].hidden = !on; if (on) shown += 1; }
+    setText('list-count', shown + ' 種類');
+    var none = rows.length > 0 && shown === 0;
+    setText('list-nomatch', none ? '当たる生地がありません' : '');
+    show('list-nomatch', none);
   }
 
   // ---- 生地詳細（AC-U-R-3） ----
   function openFabric(fabricId) {
-    if (!canAct() || !leaveRollOk()) return Promise.resolve(false);
+    if (!canAct() || !moveOk('getFabric:' + fabricId)) return Promise.resolve(false);
     return readFabric(fabricId);
   }
   // 生地の詳細を読む（移る前の確かめは呼ぶ側 ── 保存のあとの読み直しは、人が既に移ると決めたあとなので確かめない）
@@ -674,9 +765,17 @@
       state.fabricShown = { d: d, at: at, serial: serial }; // 印を立てたとき、その場で描き直す（§8.6 の 6 (c)）
       var f = shownFabricOf(state.fabricShown); // 8 を満たさなければ確認中として、合計は 9 の例外で出す（§8.6 の 4・8・9）
       state.fabric = d.fabric ? f : null;
-      setText('fabric-title', L.fabricTitle(f)); // 生地の確認中は「確認中の生地」（段 4 の補遺 §8.2）
-      var dw = L.deleteWaitText(f); // 削除待ちの本数（読むだけ ── C0 ③ 3-3）
-      setText('fabric-summary', L.fabricSummaryText(f) + (dw ? '　' + dw : ''));
+      var ftl = L.fabricTitle(f), fchk = ftl === L.FABRIC_CHECKING_NAME;
+      setText('fabric-title', fchk || !f ? ftl : textOf(f.fabricName)); // 生地の確認中は「確認中の生地」（段 4 の補遺 §8.2）。記号は 2 行目へ（E-10）
+      setText('fabric-sub', fchk ? '' : L.fabricHeadSub(f)); // 「カラー ・ 記号 ・ 品番」（E-10。確認中・印の間は出さない）
+      renderFabricHeadThumb(f);
+      renderFabricSummary(f, d.rolls || []); // 総量の札（E-11）
+      var dw = L.deleteWaitText(f); // 削除待ちの本数（読むだけ ── C0 ③ 3-3・E-12）
+      setText('fabric-deletewait', dw);
+      show('fabric-deletewait', dw !== '');
+      var rc = f && f.checking === false && typeof f.count === 'number' ? '残量あり ' + f.count + ' 本' : ''; // 数が確かなときだけ（E-10）
+      setText('fabric-rolls-count', rc);
+      show('fabric-rolls-count', rc !== '');
       setText('fabric-note', L.fabricNoteText(f)); // 備考（読むだけ ── S4BUI-R1-2）
       show('fabric-note', L.fabricNoteText(f) !== '');
       if (state.histShown !== 'fabric:' + fabricId && !histLoading('fabric:' + fabricId)) clearHistory(); // 別の生地を出した: 前の履歴を消す（同じ生地の履歴を読んでいる途中なら消さない ── C3 の U-2）
@@ -686,16 +785,78 @@
         var li = document.createElement('li');
         var b = document.createElement('button');
         b.type = 'button';
-        var head = document.createElement('div'); head.className = 'label'; head.textContent = textOf(roll.rollLabel) + '　' + L.unitsText(roll.status === 'needs_review' ? null : roll.remainingUnits); // 要確認の行は数を出さない（AC-U-R-3 ── 第3巡 R3-2）
-        var sub = document.createElement('div'); sub.className = 'muted'; sub.textContent = L.rollStatusText(roll.status);
-        b.appendChild(head); b.appendChild(sub);
-        b.addEventListener('click', function () { b.className = 'pressed'; openRoll(roll.rollId); }); // 押した手ごたえ（C0 ③ 3-2）
+        b.className = 'rowbtn roll-row';
+        var left = document.createElement('span');
+        var top = document.createElement('span'); top.className = 'row';
+        var lab = document.createElement('strong'); lab.textContent = textOf(roll.rollLabel);
+        top.appendChild(lab); top.appendChild(statusTag(roll.status));
+        if (zeroSent(roll.rollId)) { var ps = document.createElement('span'); ps.className = 'tag amber'; ps.textContent = '保存を送りました'; top.appendChild(ps); } // V-1
+        left.appendChild(top);
+        var amt = document.createElement('span'); amt.className = 'amount';
+        var v = document.createElement('span'); v.className = roll.status === 'needs_review' ? 'muted' : 'val'; // 要確認の「確認中」は補いの色（E-13）
+        if (roll.status === 'needs_review') v.textContent = '確認中'; // 要確認の行は数を出さない（AC-U-R-3・E-13）
+        else { v.textContent = L.unitsNumber(roll.remainingUnits); }
+        amt.appendChild(v);
+        if (roll.status !== 'needs_review' && typeof roll.remainingUnits === 'number') { var u = document.createElement('span'); u.className = 'unit'; u.textContent = 'm'; amt.appendChild(u); }
+        var chev = document.createElement('span'); chev.className = 'chev'; chev.textContent = '›'; chev.setAttribute('aria-hidden', 'true');
+        b.appendChild(left); b.appendChild(amt); b.appendChild(chev);
+        b.addEventListener('click', function () { b.className = 'rowbtn roll-row pressed'; openRoll(roll.rollId); }); // 押した手ごたえ（C0 ③ 3-2）
         li.appendChild(b);
         list.appendChild(li);
       });
       showView('fabric');
       renderFabricButtons();
       renderPhotos(); // 写真（段 4 の補遺 §8.2）
+  }
+  // 状態の札（E-13・M-36）: 語は今の 5 つ
+  var STATUS_TAG = { in_use: '', unused: 'teal', needs_review: 'amber', delete_wait: 'gray', retired: 'gray' };
+  function statusTag(status) {
+    var t = document.createElement('span');
+    t.className = 'tag' + (STATUS_TAG[status] ? ' ' + STATUS_TAG[status] : '');
+    t.textContent = L.rollStatusText(status);
+    return t;
+  }
+  // 0 m の保存を送って、結果と読み直しを待っている（V-1）
+  function zeroSent(rollId) { var p = state.pending; return !!p && p.kind === 'save' && p.rollId === rollId && !!p.payload && p.payload.remainingUnits === 0; }
+  // 生地詳細の見出しの小さい写し（E-10・M-42）: 1 枚目の写真。確認中・写真の無い生地は空の四角
+  function renderFabricHeadThumb(f) {
+    var box = $('fabric-head-thumb');
+    clear(box);
+    var list = f && L.fabricTitle(f) !== L.FABRIC_CHECKING_NAME ? L.photosOf(f) : null; // 写真の節と同じ並び（枠の順）・形の不備なら出さない
+    var ph = list && list.length > 0 ? list[0] : null;
+    if (!ph) return;
+    var img = document.createElement('img'); img.alt = ''; img.hidden = true;
+    box.appendChild(img);
+    wantPhoto(f.fabricId, ph.photoId, 'thumb', img, null);
+  }
+  // 総量の札（E-11）: 数が確かなら総残量と「使いかけ N 本」「未使用 N 本」、確認中は札「確認中」、食い違いは札「要確認」と今の文
+  function renderFabricSummary(f, rolls) {
+    var box = $('fabric-summary');
+    clear(box);
+    box.textContent = '';
+    if (!f) return;
+    var left = document.createElement('div'); left.className = 'amount';
+    var lab = document.createElement('span'); lab.className = 'sub'; lab.textContent = 'この生地の総残量';
+    left.appendChild(lab);
+    if (f.checking === false && typeof f.totalUnits === 'number') {
+      var num = document.createElement('span'); num.className = 'big'; num.textContent = L.unitsNumber(f.totalUnits);
+      var u = document.createElement('span'); u.className = 'unit'; u.textContent = 'm';
+      left.appendChild(num); left.appendChild(u);
+      box.appendChild(left);
+      var counts = document.createElement('div'); counts.className = 'counts sub';
+      [['使いかけ', 'in_use'], ['未使用', 'unused']].forEach(function (k) {
+        var n = rolls.filter(function (r) { return r && r.status === k[1]; }).length;
+        var line = document.createElement('span'); line.textContent = k[0] + ' ';
+        var bn = document.createElement('b'); bn.textContent = n + ' 本';
+        line.appendChild(bn); counts.appendChild(line);
+      });
+      box.appendChild(counts);
+    } else {
+      var tg = document.createElement('span'); tg.className = 'tag ' + (f.conflict ? 'amber' : 'gray'); tg.textContent = f.conflict ? '要確認' : '確認中';
+      var wrap = document.createElement('div'); wrap.appendChild(tg); left.appendChild(wrap);
+      if (f.conflict) { var c = document.createElement('div'); c.className = 'sub'; c.textContent = L.fabricSummaryText(f); left.appendChild(c); }
+      box.appendChild(left);
+    }
   }
   // 「入荷ロールを追加」（AC-U-I-1）: 管理者・現場のどちらも。有効な生地で、新しく読めた（世代がある）ときだけ押せる
   function intakeAllowed() {
@@ -705,13 +866,16 @@
   function renderFabricButtons() {
     var on = state.view === 'fabric' && !!state.fabric && state.fabric.active === true;
     show('fabric-intake', on);
+    show('dock-fabric', on); // 下の固定の帯（M-37・E-10）
     $('fabric-intake').disabled = !intakeAllowed() || editLocked();
   }
 
   // ---- ロール詳細と残量の保存（AC-U-R-4・AC-U-R-5・§4） ----
   // 返す: 読めたら true（Promise）。そのロールの下書きがあれば出す（無ければ今の残量から始める）
   function openRoll(rollId) {
-    if (!canAct() || (state.rollId !== rollId && !leaveRollOk())) return Promise.resolve(false);
+    if (!canAct()) return Promise.resolve(false);
+    if (state.rollId !== rollId) { if (!moveOk('getRoll:' + rollId)) return Promise.resolve(false); } // 同じロールは離れる確かめをしない（今のまま）
+    else if (state.view !== 'signin' && 'getRoll:' + rollId !== shownTarget()) navStart(); // サインインのあとに自動で開く画面への移りでは消さない（moveOk と同じ）
     var staleSeqAtSend = devStaleSeq; // 道具の保存より前に送った読み取りでは、読み直しの印を外さない（C4V-R3）
     var promptAtSend = state.rereadPrompt; // 読み直しを促す文を出したあとに送った読み取りだけが、その文を消す（AC-U-W-14）
     var toolRunningAtSend = devRunning();
@@ -760,7 +924,9 @@
     resumeRestore(); // 読み直しを待つ復元（R2-1）: ロールを描くたびに見る（残量の調整は renderRoll だけを呼ぶ）
     var roll = maskRoll(state.roll, state.rollSerial); // 8 を満たさなければ、生地の名前・記号・品番・種類を出さない（ロールの値・更新番号・備考は出す ── §8.6 の 4・8）
     if (!roll || state.view !== 'roll') return;
-    setText('roll-title', fabricNameOf(roll) + '　' + textOf(roll.rollLabel)); // 生地名とロール番号をいつも見える所に
+    setText('roll-title', textOf(roll.rollLabel)); // ロール番号（E-20）。生地名は上の補いの行
+    setText('roll-sub', rollSubText(roll)); // 「生地名 ・ カラー」（E-21）
+    var rt = $('roll-tag'); rt.className = statusTag(roll.status).className; setText('roll-tag', L.rollStatusText(roll.status)); show('roll-tag', true);
     var dl = $('roll-fields');
     clear(dl);
     // 残量: 要確認のロールは数を出さない（J-12）
@@ -783,15 +949,22 @@
     var dr = draftOf(roll.rollId);
     var editable = L.rollEditable(roll, state.rollEpoch) && !!dr;
     show('adjust', editable);
+    show('dock-roll', editable); show('save', editable); // 残量のカードと帯の主ボタンは、残量を変えてよいロールだけ（E-20）
     if (editable) {
       var waitingThis = rollPending(roll.rollId); // このロールの保存の結果を待っている: 読むだけ（1-4）
       var locked = editLocked() || waitingThis;
-      setText('adjusted', L.adjustText(roll.remainingUnits, dr.adjusted)); // 元の残量 − 増減 ＝ 結果（AC-U-W-13）
+      setText('adjusted', L.unitsNumber(dr.adjusted)); // 大きい数字（E-22）
+      setText('adjust-initial', '／ 入荷時 ' + L.unitsText(roll.initialUnits));
+      setText('adjust-note', L.adjustText(roll.remainingUnits, dr.adjusted)); // 前 → 後（増減）（AC-U-W-13・E-22）
+      renderTicks(roll.initialUnits); // 目盛りの数（M-61）
       var g = $('gauge'); // ゲージ（C0 ③ 3-1）: 0 〜 入荷時長さ、0.1 m ずつ。キーボードは開かない（T-08）
       g.max = String(roll.initialUnits);
       if (String(g.value) !== String(dr.adjusted)) g.value = String(dr.adjusted);
       g.disabled = locked;
-      show('unsaved', dr.adjusted !== roll.remainingUnits);
+      var dirty = dr.adjusted !== roll.remainingUnits;
+      show('unsaved', true); // 札（E-22）: 変えていない＝「保存済み」、変えた＝「未保存」
+      setText('unsaved', dirty ? '未保存' : '保存済み');
+      $('unsaved').className = dirty ? 'tag amber' : 'tag teal';
       var steps = $('steps');
       clear(steps);
       L.STEPS.forEach(function (s) {
@@ -832,6 +1005,28 @@
     renderRestore();
     renderHistoryButtons(); // 履歴の「この変更の前へ戻す」も、残量の調整などに合わせて押せる・押せないを直す
     $('roll-reload').disabled = state.navLoading || busySaving() || devRunning(); // devRunning: 続けて保存・読むの合間に読み直して、道具の読み直しの印を先に外さない
+  }
+
+  // ロール詳細の補いの行（E-21）: 開く前に読んだ同じ生地の中身からカラーを引く。引けなければ生地名だけ。確認中・印の間は「確認中の生地」だけ
+  function rollSubText(roll) {
+    var name = fabricNameOf(maskRoll(roll, state.rollSerial));
+    if (name === L.FABRIC_CHECKING_NAME) return name;
+    var src = state.fabric && state.fabric.fabricId === roll.fabricId ? state.fabric : null;
+    if (!src) { var kept = memoGet('fabric', roll.fabricId); src = kept && kept.data && kept.data.fabric && kept.data.fabric.fabricId === roll.fabricId ? kept.data.fabric : null; }
+    var color = src && src.fabricChecking !== true && typeof src.color === 'string' ? src.color : '';
+    return color ? name + ' ・ ' + color : name;
+  }
+  // 目盛りの数（M-61）: logic.js の ticksOf の並びを、ゲージの下に置く
+  function renderTicks(initialUnits) {
+    var box = $('gauge-ticks');
+    clear(box);
+    L.ticksOf(initialUnits).forEach(function (t) {
+      var sp = document.createElement('span');
+      sp.className = 'tick ' + t.align;
+      sp.style.left = (t.at * 100) + '%';
+      sp.textContent = t.label;
+      box.appendChild(sp);
+    });
   }
 
   // ---- 入荷時長さの訂正・付帯情報の編集（C0 ④ 4-1〜4-6・③ 3-1〜3-7） ----
@@ -1107,9 +1302,11 @@
       if (state.view === 'roll') state.rollEpoch = undefined; // 印がある間は保存を始めない（AC-U-C-3・AC-U-R-5）
       setCacheMark({ target: shown, at: typeof shownAt === 'number' ? shownAt : Date.now(), failed: readT !== shown }); // 印 b か c（R1。a は付けない）。★ 時刻を持たない（中身を出していない ── 一覧を空にして出した など）ときだけ確定の時刻
     }
+    if (readT) state.rereadTarget = { t: readT, nav: state.nav }; // 書き込みのあとの読み直し: 最中の文を「読み直しています…」にする（V-2・F-1 ── tg-uilook-build 第1巡 B1-5）
     if (readT === 'listFabrics:') readList();
     else if (readT && readT.indexOf('getRoll:') === 0) openRoll(readT.slice('getRoll:'.length)); // 印 b を付けたあとに送るので、新しい返事は形を確かめてから使う（navRead の valid）
     else if (readT) readFabric(readT.slice('getFabric:'.length));
+    state.rereadTarget = null; // 離れる確かめで断られて送らなかったときも、あとの読み取りに持ち越さない
   }
   // ロールの ID から、このページが読んだそのロールの生地の ID を引く（引けなければ null）
   function fabricOfRoll(rollId) {
@@ -1258,6 +1455,7 @@
       result('');
     } else {
       result(text, p); // 保存の結果は、読み込みの文とは別の欄に残す（AC-U-W-5・AC-U-Q-1）
+      markOutcome(o, p);
     }
     if (o.outcome === 'success') {
       // 成功は 4 秒だけ出す（C-2 の 1-2）。その間に結果の欄を書き換えていれば消さない
@@ -1320,6 +1518,7 @@
       changed = p.fabricId || '*'; // 確かめられない・操作の食い違い: 変わったかもしれない（§11.1）
     }
     result(text, p);
+    markOutcome(o, p); // 入荷登録の成功も teal（4 秒では消さない ── K-4）
     if (made.length > 0) {
       var box = $('result-rolls');
       made.forEach(function (x) {
@@ -1335,7 +1534,7 @@
     // 出している画面・待っている読み取り（§11.3 の表）。確定したときだけ
     if (state.pending !== p) refreshAfterWrite(changed, null);
     // このページが送った登録で、その入荷登録の画面を出していて、ほかを読んでいなければ、その生地の詳細を開く（AC-U-I-7 ── §11.3）
-    if (cleared && state.view === 'intake' && !state.navLoading) openFabric(p.fabricId);
+    if (cleared && state.view === 'intake' && !state.navLoading) { state.rereadTarget = { t: 'getFabric:' + p.fabricId, nav: state.nav }; openFabric(p.fabricId); state.rereadTarget = null; } // 書き込みのあとの自動の読み取り: 「読み直しています…」（V-2 ── B2-1）
     nextAside(); // 同じ本人の残した保存があれば、次を照会する（UI-R2-2）
     renderAll();
   }
@@ -1352,10 +1551,11 @@
     var f = state.fabric;
     // 別の生地の入力が途中なら、破棄してよいか確かめる（AC-U-I-8 ── サインインし直したあとなどに残っていた入力を黙って消さない）
     if (state.intake && state.intake.fabricId !== f.fabricId && state.intake.touched && !window.confirm(intakeName(state.intake) + ' の入荷登録の入力を破棄して、この生地の入荷登録を始めますか？')) return;
+    navStart(); // 入荷登録へ移ると決まった（§5.1）
     if (!state.intake || state.intake.fabricId !== f.fabricId) {
       var std = L.stdOf(f);
       state.intake = {
-        fabricId: f.fabricId, fabricName: textOf(f.fabricName), fabricCode: textOf(f.fabricCode), std: std, step: 'head', touched: false, reached: 0, nextHeld: false,
+        fabricId: f.fabricId, fabricName: textOf(f.fabricName), fabricCode: textOf(f.fabricCode), color: textOf(f.color), std: std, step: 'head', touched: false, reached: 0, nextHeld: false,
         form: { count: 1, lengths: L.lengthsForCount([], 1, std), receivedDate: today(), supplier: typeof f.defaultSupplier === 'string' ? f.defaultSupplier : '', projectNo: '', note: '',
           ownerKind: 'self', ownerName: '', widthUnits: '', faceSide: '' }, // 既定: 自社・入れない・未選択（基準 AC-RA-U-1）
       };
@@ -1380,16 +1580,32 @@
   }
   function renderIntake() {
     var it = state.intake;
+    // 「送っています…」は下の固定の帯にあり段の外なので、入力が無い間・ほかの段・ほかの画面でも毎回決める（今この登録を送っているときだけ ── tg-uilook-build 第1巡 B1-3）
+    var p0 = state.pending;
+    show('intake-sending', !!it && state.view === 'intake' && it.step === 'confirm' && !!p0 && p0.kind === 'register' && p0.fabricId === it.fabricId && !!p0.inflight);
     if (state.view !== 'intake') return;
     if (!it) {
       // 入力を消した（登録の成功）あと、生地詳細の読み直しが済むまで: 前の段の入力と「送っています…」を残さない（AC-U-I-7・AC-U-I-10）
       show('intake-head', false); show('intake-roll', false); show('intake-confirm', false);
-      setText('intake-title', '入荷ロールの登録'); // 見出しにも前の生地名・記号を残さない（その生地が確認中になっても ── §8.6 の 4・S4BUI2-R2-2）
+      setText('intake-title', '入荷ロールを追加'); setText('intake-sub', ''); setText('intake-step', ''); show('intake-step', false); // 見出しにも前の生地名・記号を残さない（その生地が確認中になっても ── §8.6 の 4・S4BUI2-R2-2）
+      ['intake-to-lengths', 'intake-prev', 'intake-next', 'intake-edit', 'intake-send', 'intake-head-problems', 'intake-nostd'].forEach(function (id) { show(id, false); });
       return;
     }
     var locked = intakeLocked();
     var form = intakeFormOf(it);
-    setText('intake-title', nameFor(it.fabricId, 'title', it.fabricName + '（' + it.fabricCode + '）') + 'に入荷ロールを追加'); // 印の間は名前を出さない。外れたら 8 を満たす名前（§8.6 の 6 (d)）
+    var iname = intakeName(it); // 印の間は名前を出さない（§8.6 の 4）
+    setText('intake-title', '入荷ロールを追加'); // E-30
+    var icolor = intakeColor(it);
+    setText('intake-sub', iname === L.FABRIC_CHECKING_NAME || !icolor ? iname : iname + ' ・ ' + icolor);
+    setText('intake-step', it.step === 'head' ? '1／3 本数と情報' : it.step === 'confirm' ? '3／3 確かめ' : '2／3 長さ（' + (it.step + 1) + ' 本目／' + form.count + ' 本）');
+    show('intake-step', true);
+    // 下の固定の帯（E-34）: 段ごとのボタン。1 段目は左の副ボタンを出さない
+    show('intake-to-lengths', it.step === 'head');
+    show('intake-prev', typeof it.step === 'number'); show('intake-next', typeof it.step === 'number');
+    show('intake-edit', it.step === 'confirm'); show('intake-send', it.step === 'confirm');
+    if (it.step !== 'head') show('intake-head-problems', false);
+    show('intake-nostd', typeof it.step === 'number' && it.std === null);
+    setText('intake-nostd', it.std === null ? '標準の長さが無い生地です。＋で長さを合わせてください' : ''); // E-32
     show('intake-head', it.step === 'head');
     show('intake-roll', typeof it.step === 'number');
     show('intake-confirm', it.step === 'confirm');
@@ -1429,7 +1645,7 @@
       var len = form.lengths[i];
       var last = i === form.count - 1;
       setText('intake-roll-pos', (i + 1) + ' 本目 / ' + form.count + ' 本');
-      setText('intake-len', L.unitsText(len));
+      setText('intake-len', L.unitsNumber(len)); // 大きい数字（E-32）
       setText('intake-formula', L.intakeLengthText(it.std, len)); // ①（標準の無い生地は空）
       var steps = $('intake-steps');
       clear(steps);
@@ -1448,17 +1664,22 @@
     } else {
       var ul = $('intake-lines');
       clear(ul);
-      L.intakeConfirmLines(form, it.std).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; ul.appendChild(li); });
+      L.intakeConfirmLines(form, it.std).forEach(function (line) { // 2 列の表（E-33）。項目と値の間の「: 」は見せずに持つ（行の文は今のまま）
+        var k = line.indexOf(': ');
+        var dt = document.createElement('dt'); dt.textContent = k >= 0 ? line.slice(0, k) : line;
+        var sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = k >= 0 ? ': ' : ''; dt.appendChild(sep);
+        var dd = document.createElement('dd'); dd.textContent = k >= 0 ? line.slice(k + 2) : '';
+        ul.appendChild(dt); ul.appendChild(dd);
+      });
       var problems = L.intakeProblems(form, today(), it.ws ? it.ws.max : null);
       if (fabricMarked(it.fabricId)) problems.push('この生地は確認中です。確認が済んでから登録してください'); // §8.6 の 5・6 (d)
       else if (!intakeDetailOk(it.fabricId)) problems.push('生地を読み直してから登録してください'); // 外れても、8 を満たすその生地の詳細が無ければ送れない（§8.6 の 6 (d)）
       setText('intake-problems', problems.join('\n'));
       show('intake-problems', problems.length > 0);
       var p = state.pending;
-      var sendingThis = !!p && p.kind === 'register' && p.fabricId === it.fabricId;
       $('intake-edit').disabled = locked;
       $('intake-send').disabled = locked || problems.length > 0 || !!state.pending; // 結果を待つ保存がある間は送らない（1 つずつ ── C-2 の 1-1）
-      show('intake-sending', sendingThis && p.inflight); // 押した瞬間の手ごたえ（AC-U-I-10）
+      // 「送っています…」（AC-U-I-10）はこの関数の始めで決める
     }
   }
   // 「次へ」を押した直後の短い間は押せない形にする（同じ押し方の続きで、次の 1 本を合わせずに先へ進まない ── AC-U-I-10・Codex 第1巡 R1-4）
@@ -1508,7 +1729,7 @@
     var it = state.intake;
     if (!it || !it.touched) return true;
     if (state.pending && state.pending.kind === 'register' && state.pending.fabricId === it.fabricId) return true; // 送った入力は結果待ち（帯から確かめる）
-    if (!window.confirm('入力した内容を破棄して移りますか？')) return false;
+    if (!window.confirm(L.intakeLeaveText(intakeName(it), it.form.count))) return false; // E-35（F-4）
     state.intake = null;
     return true;
   }
@@ -1558,7 +1779,7 @@
 
   // ---- 管理者の確認の一覧（AC-U-R-6） ----
   function openAdmin() {
-    if (!canAct() || !leaveRollOk()) return Promise.resolve(false);
+    if (!canAct() || !moveOk('admin')) return Promise.resolve(false);
     return navRead({ kind: 'listUnresolved' }, function (r) {
       var list = $('admin-list');
       clearAdmin();
@@ -1708,7 +1929,11 @@
   // 押せる・押せないだけを今の状態に合わせ直す（描き直さない ── 画像を読み直さない）
   function renderPhotoNote() {
     var f = state.fabric;
-    var note = f && f.fabricChecking !== true && !fabricMarked(f.fabricId) ? [L.photoNoteText(f), photoStale() ? '写真の保存のあとの読み直しができていません。生地を開き直してください' : ''].filter(function (x) { return x; }).join('\n') : '';
+    // 読み直しの最中は失敗の文を出さない（「読み直しています…」は読み込みの欄に出す ── V-2・B1-5）。読めないまま終わったときだけ出す
+    // 読み直しの最中か、読み取り（先の読み取りの先は問わない ── ロールでも）のあとに、出している生地を読み直す予定（B2-1・B3-1）。別の生地の案内は抑えない
+    var rereadingNow = state.navLoading && ((state.rereadNav === state.nav && state.navTarget === 'getFabric:' + state.fabricId) ||
+      (!!state.afterNav && (!state.afterNav.fabricId || state.afterNav.fabricId === state.fabricId))); // 予約は、いまの読み取りが終われば番号によらず runAfterNav が実行する: 表示も同じ条件で見る（B4-1）
+    var note = f && f.fabricChecking !== true && !fabricMarked(f.fabricId) ? [L.photoNoteText(f), photoStale() && !rereadingNow ? '写真の保存のあとの読み直しができていません。生地を開き直してください' : ''].filter(function (x) { return x; }).join('\n') : '';
     setText('photo-note', note);
     show('photo-note', !!note);
   }
@@ -1750,14 +1975,14 @@
       if (!live()) return; // 無効になった縮め: 今の画面の文にも触れない
       state.photo.shrinking = null;
       msg('');
-      if (!o || typeof o.image !== 'string' || typeof o.thumb !== 'string') { result(bad); renderAll(); return; }
-      if (photoLocked() || !photoActive(state.fabric)) { result('写真を送れませんでした（ほかの操作の途中です）。もう一度写真を選んでください'); renderAll(); return; } // 黙って捨てない
+      if (!o || typeof o.image !== 'string' || typeof o.thumb !== 'string') { resultBad('op', bad); renderAll(); return; }
+      if (photoLocked() || !photoActive(state.fabric)) { resultBad('op', '写真を送れませんでした（ほかの操作の途中です）。もう一度写真を選んでください'); renderAll(); return; } // 黙って捨てない
       sendPhoto(act.mode === 'add' ? 'addPhoto' : 'replacePhoto', { photoId: act.photoId, image: o.image, thumb: o.thumb });
     }, function () {
       if (!live()) return;
       state.photo.shrinking = null;
       msg('');
-      result(bad); renderAll();
+      resultBad('op', bad); renderAll();
     });
   }
   function deletePhotoPressed(p) {
@@ -1812,7 +2037,7 @@
   // ---- 段 4: 生地マスタ（管理者 ── 段 4 の補遺 第1部 §3・§8.1・§8.5・§10・T-31）----
   function masterLocked() { return editLocked() || !!state.pending || busySaving() || !state.adminAllowed; } // 管理者の操作を拒まれたら、入力は残して送れなくする（S4BUI-R1-10）
   function openMaster() {
-    if (!canAct() || !leaveRollOk()) return Promise.resolve(false);
+    if (!canAct() || !moveOk('master')) return Promise.resolve(false);
     return readMaster();
   }
   function readMaster() {
@@ -1887,7 +2112,8 @@
   function knownFabricName(fid, style) {
     if (!nonEmpty(fid) || fabricMarked(fid)) return null;
     var kn = state.fabricNames[fid]; // いちばん新しく送った読み取りの返事が持つ名前（seeFabrics が入れる）
-    if (kn && fabricUsable(fid, kn.serial)) return style === 'title' ? kn.title : kn.name;
+    if (style === 'color') { if (kn && typeof kn.color === 'string' && typeof kn.colorSerial === 'number' && fabricUsable(fid, kn.colorSerial)) return kn.color; }
+    else if (kn && fabricUsable(fid, kn.serial)) return style === 'title' ? kn.title : kn.name;
     if (lastMarkAt(fid) !== null) return null; // 印を一度でも立てた生地は、8 を満たす名前だけ（番号を持たない名前は使わない ── §8.6 の 8）
     var c = [];
     if (state.fabricShown && state.fabricShown.d && state.fabricShown.d.fabric) c.push(state.fabricShown.d.fabric);
@@ -1898,7 +2124,7 @@
     if (state.memo.list && Array.isArray(state.memo.list.data)) c = c.concat(state.memo.list.data);
     if (state.listShown) c = c.concat(state.listShown.fabrics);
     if (Array.isArray(state.master.items)) c = c.concat(state.master.items);
-    for (var i = 0; i < c.length; i++) { var f = c[i]; if (f && f.fabricId === fid && fabricComplete(f)) return style === 'title' ? L.fabricTitle(f) : f.fabricName; }
+    for (var i = 0; i < c.length; i++) { var f = c[i]; if (f && f.fabricId === fid && fabricComplete(f) && (style !== 'color' || typeof f.color === 'string')) return style === 'title' ? L.fabricTitle(f) : style === 'color' ? f.color : f.fabricName; } // カラーはカラーを持つ中身から（ロールは持たない）
     return null;
   }
   // 帯・結果・入荷登録に添える生地名（§8.6 の 6 (d)(e)）: 印の間は「確認中の生地」。外れたら 8 を満たす名前（いちばん後に送った要求のもの）。
@@ -1910,6 +2136,13 @@
     return lastMarkAt(fid) !== null ? L.FABRIC_CHECKING_NAME : fallback;
   }
   function intakeName(it) { return nameFor(it.fabricId, 'name', it.fabricName); }
+  // 入荷登録の見出しに添えるカラー（E-30）: 生地名と同じ出し元から。印の間と、印のあとに使える中身がまだ無いときは出さない（入力を始めたときの値を使い続けない ── tg-uilook-build 第1巡 B1-2）
+  function intakeColor(it) {
+    if (fabricMarked(it.fabricId)) return '';
+    var c = knownFabricName(it.fabricId, 'color');
+    if (c !== null) return c;
+    return lastMarkAt(it.fabricId) !== null ? '' : textOf(it.color);
+  }
   // 印の間は送らない、生地を対象にする保存（送り直しを含む ── §8.6 の 5）
   function pendingHeld(p) { return !!p && nonEmpty(p.fabricId) && (p.kind === 'register' || (L.isS4Kind(p.kind) && p.kind !== 'fabricRegister')) && fabricMarked(p.fabricId); }
   // このページが読んだそのロールのロール番号（ロールの値なので、生地の印によらず使える）
@@ -1971,7 +2204,7 @@
       if (counted && typeof serial === 'number' && L.listDataComplete({ fabrics: [f] })) { var c = state.counts[id]; if (!c || serial > c.serial) { state.counts[id] = { serial: serial, vals: countVals(f) }; recount = true; } } // いちばん後に送った要求の数（届いた順では決めない ── 9）。集計の形が欠けた返事の数は入れない
       if (f.fabricChecking === true) { if (!fabricMarked(id) && raised.indexOf(id) < 0) raised.push(id); else if (state.markAt[id] !== reqSerial) bumped = true; state.fabricMarks[id] = reqSerial; state.markAt[id] = reqSerial; } // 立てた時点でいちばん新しく振った番号（既に印があれば上げる）
       else if (fabricMarked(id) && typeof serial === 'number' && serial > state.fabricMarks[id] && fabricComplete(f)) { delete state.fabricMarks[id]; cleared = true; } // 印のあとに送った読み取りだけが外す
-      if (f.fabricChecking !== true && fabricComplete(f) && typeof serial === 'number') { var kn = state.fabricNames[id]; if (!kn || serial >= kn.serial) { if (!kn || kn.name !== f.fabricName || kn.title !== L.fabricTitle(f)) renamed = true; state.fabricNames[id] = { name: f.fabricName, title: L.fabricTitle(f), serial: serial }; } } // 読んだ名前（後に送った要求の返事を残す。使えるかは 8 で決める）
+      if (f.fabricChecking !== true && fabricComplete(f) && typeof serial === 'number') { var kn = state.fabricNames[id]; if (!kn || serial >= kn.serial) { var hasColor = typeof f.color === 'string'; if (!kn || kn.name !== f.fabricName || kn.title !== L.fabricTitle(f) || (hasColor && kn.color !== f.color)) renamed = true; state.fabricNames[id] = { name: f.fabricName, title: L.fabricTitle(f), color: hasColor ? f.color : (kn ? kn.color : null), colorSerial: hasColor ? serial : (kn ? kn.colorSerial : null), serial: serial }; } } // カラーを持たない返事（ロール）は前のカラーを残す（カラーはそれを持った返事の番号で使えるかを決める） // 読んだ名前（後に送った要求の返事を残す。使えるかは 8 で決める）
     });
     raised.forEach(function (id) { fabricMarkRaised(id); });
     // 外れた・印の番号を上げた・新しい数・新しい名前: 出しているどの画面も、その場で 8・9 のとおり描き直す（一覧・生地詳細・生地マスタ・ロール・要確認の印の一覧と見出し・帯・結果の文。
@@ -2010,11 +2243,11 @@
   // (f) 控え（一覧・生地マスタの一覧・詳細やロールの控え）の行は書き換えも消しもしない。出すとき・操作するときに 8・9 で決める
   function fabricMarkRaised(id) {
     var m = state.master;
-    if (m.editWait && m.editWait.fabricId === id) { m.editWait = null; result('この生地は確認中になったため、直す入力を開きませんでした。確認が済んでから直してください'); } // (b)
+    if (m.editWait && m.editWait.fabricId === id) { m.editWait = null; resultAs('op', 'この生地は確認中になったため、直す入力を開きませんでした。確認が済んでから直してください'); } // (b)
     var fm = m.form;
     if (fm && fm.mode === 'edit' && fm.fabricId === id) { // (a) 結果を待っていても閉じ、入力欄と下書きを捨てる（送った保存の本文は帯が保つ ── 照会と送り直しは 5）
       var sent = !!state.pending && state.pending.kind === 'fabricEdit' && state.pending.fabricId === id;
-      m.form = null; m.codeSeq += 1; clearMasterInputs(); result(CHECKING_CLOSED + (sent ? CHECKING_CLOSED_SENT : ''));
+      m.form = null; m.codeSeq += 1; clearMasterInputs(); resultAs('op', CHECKING_CLOSED + (sent ? CHECKING_CLOSED_SENT : ''));
     }
     // (e) 帯・残した保存の名前は、出すときに印を見る（pendLabel。前の本人から戻した保存は labelFabricId、端末から戻した保存はこのページが読んだそのロールの生地で見る）
     var hk = state.hist.target || state.histShown;
@@ -2053,7 +2286,7 @@
       }
       ul.appendChild(li);
     });
-    var mnote = !state.adminAllowed ? L.TEXT.forbidden : m.stale === true ? STALE_TEXT : m.items.length === 0 ? '生地がありません' : '';
+    var mnote = !state.adminAllowed ? L.TEXT.forbidden : m.stale === true ? (state.navLoading && state.navTarget === 'listFabrics:' ? '読み直しています…' : STALE_TEXT) : m.items.length === 0 ? '生地がありません' : '';
     setText('master-note', mnote);
     show('master-note', mnote !== '');
     $('master-new').disabled = lock;
@@ -2091,9 +2324,10 @@
     var m = state.master;
     m.codeSeq += 1; // あとで開いた登録・別の直す・やめるが、この詳細の返事を捨てる（S4BUI-R1-5）
     var seq = m.codeSeq;
-    var w = { fabricId: f.fabricId }; // 待っている直す詳細の札（生地マスタを離れた・確認中と分かったら外す ── S4BUI-R2-1・R2-3）
+    var w = { fabricId: f.fabricId, seq: seq }; // 待っている直す詳細の札（seq: 待ちを起こした番号 ── V-3）（生地マスタを離れた・確認中と分かったら外す ── S4BUI-R2-1・R2-3）
     m.editWait = w;
     msg('読んでいます…');
+    renderMasterForm(); // 待っている間の入力（V-3 ①）
     // 値と更新番号を組にするため、詳細を読み直す（R1-4 ── 一覧の値では直さない）
     return callApi(withToken({ kind: 'getFabric', fabricId: f.fabricId })).then(function (r) {
       if (gen === state.gen) seeReply({ kind: 'getFabric', fabricId: f.fabricId }, r); // 使わずに捨てる返事でも印は立てる・外す（§8.6 の 2・3）
@@ -2108,7 +2342,7 @@
       var b = d && d.fabric;
       if (o.kind === 'ok' && b && b.fabricId === f.fabricId && (b.fabricChecking === true || !fabricUsable(b.fabricId, r.serial))) { // 確認中・印より前に送った詳細（8）: 読めなかったのではない（S4BUI-R2-1）
         msg('');
-        result('この生地は確認中です。確認が済んでから直してください');
+        resultAs('op', 'この生地は確認中です。確認が済んでから直してください');
         renderAll();
         return false;
       }
@@ -2149,11 +2383,24 @@
       return true;
     });
   }
+  // 直す詳細を待っている間（V-3）: 待ちが在り、それを起こした番号が今も同じ間
+  function masterEditWaiting() { var m = state.master, w = m.editWait; return !!w && w.seq === m.codeSeq && state.view === 'master'; }
   function renderMasterForm() {
     var m = state.master, fm = m.form;
-    var on = !!fm && state.view === 'master';
+    var waiting = masterEditWaiting();
+    var on = (!!fm || waiting) && state.view === 'master';
     show('master-form', on);
     if (!on) return;
+    // ① 前の入力の欄を伏せ、「読み込んでいます…」を出し、欄と送るボタンを押せなくする（文は待っている状態から出す ── msg に頼らない）
+    show('mf-loading', waiting);
+    setText('mf-loading', waiting ? '読み込んでいます…' : '');
+    show('mf-fields', !waiting);
+    if (waiting) {
+      Object.keys(MF_INPUTS).forEach(function (k) { $(MF_INPUTS[k]).disabled = true; });
+      $('mf-type').disabled = true; $('mf-send').disabled = true; $('mf-cancel').disabled = false;
+      if (!fm) setText('mf-title', '');
+      return;
+    }
     var pend = !!state.pending && (state.pending.kind === 'fabricRegister' || state.pending.kind === 'fabricEdit');
     var reg = fm.mode === 'register';
     setText('mf-title', reg ? '生地を登録' : '生地を直す（' + fm.label + '）');
@@ -2251,7 +2498,8 @@
       else if (res) { text += CODE_MARK; codeOut = { fabricId: res.fabricId, serial: r.serial, code: res.fabricCode }; } // 出している間も 8 で決める（印が立てば外し、外れても戻さない）
       if (fm && ((p.kind === 'fabricRegister' && fm.mode === 'register') || (p.kind === 'fabricEdit' && fm.mode === 'edit' && fm.fabricId === p.fabricId))) m.form = null; // 保存した入力を閉じる
     }
-    result(text, p, codeOut);
+    resultAs('op', text, p, codeOut);
+    markOutcome(o, p);
     if (o.outcome === 'success') {
       var seqNow = state.resultSeq;
       setTimeout(function () { if (state.resultSeq === seqNow) { result(''); renderAll(); } }, SUCCESS_SHOW_MS);
@@ -2263,9 +2511,9 @@
     if (changed) { state.s4Write += 1; m.stale = true; if (p.fabricId) state.fabricStale[p.fabricId] = true; } // 生地ごとに持つ（別の書き込みで前の印を消さない）
     var reread = changed || (decided && o.outcome === 'failed' && S4_REREAD.indexOf(code) >= 0);
     if (reread && canAct() && !state.navLoading && !f.signin) {
-      if (state.view === 'master') readMaster();
-      else if (state.view === 'fabric' && p.fabricId && state.fabricId === p.fabricId) readFabric(p.fabricId);
-    } else if (reread && state.navLoading && !f.signin) state.afterNav = { fabricId: p.fabricId || null }; // 途中の読み取りは書き込みの前の中身かもしれない: 終わったあとで読む（S4BUI-R1-7）
+      if (state.view === 'master') readMaster(); // 生地マスタは master-note が「読み直しています…」を出す（V-2）
+      else if (state.view === 'fabric' && p.fabricId && state.fabricId === p.fabricId) { state.rereadTarget = { t: 'getFabric:' + p.fabricId, nav: state.nav }; readFabric(p.fabricId); state.rereadTarget = null; }
+    } else if (reread && state.navLoading && !f.signin) { state.afterNav = { fabricId: p.fabricId || null }; if (state.view !== 'master') msg('読み直しています…', 'read'); } // 途中の読み取りは書き込みの前の中身かもしれない: 終わったあとで読む（S4BUI-R1-7）
     if (decided && o.outcome === 'failed' && (code === 'NOT_FOUND' || code === 'FABRIC_INACTIVE') && p.kind === 'fabricEdit' && m.form && m.form.mode === 'edit' && m.form.fabricId === p.fabricId) m.form = null; // 消えた・廃止した生地の直す入力は消す（補遺 §10）
     if (decided && o.outcome === 'failed' && (code === 'CODE_TAKEN' || code === 'BAD_CODE') && m.form && m.form.mode === 'register') requestNextCode(); // 記号だけ差し替える（入力は残す）
     if (forbidden && !o.viaQuery) stopAdmin(); // 今の本人への直接の拒否: 管理者の表示・操作を止める（入力は残す ── §10）
@@ -2310,7 +2558,7 @@
   function renderFooter() {
     setText('version', '画面 ' + L.UI_VERSION + '　受け口 ' + (state.last.v || '─'));
   }
-  function renderAll() { refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); }
+  function renderAll() { renderTopbar(); refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); fitDock(); }
 
   // 失敗と決まった保存の知らせ（C-2 の 1-2）。そのロールを開くまで残す。どの保存かは、受け口がサインインを通している間だけ出す
   function renderNotice() {
@@ -2464,7 +2712,14 @@
     var hr = where === 'roll' ? state.histRoll : null;
     items.forEach(function (it) {
       var li = document.createElement('li');
-      li.textContent = L.historyLineText(it, where === 'fabric');
+      // 1 件を 1 枚のカードに、2 行で（E-42）。項目は historyLineText と同じ（落とさない）
+      var hp = L.historyParts(it, where === 'fabric');
+      var l1 = document.createElement('div'); l1.className = 'hist-l1';
+      // 日時・ロール番号（生地の履歴）・札・前→後 の順。在る項目だけを出す（札の位置を項目の数で決めない）
+      var addSpan = function (x, cls) { if (!x) return; var sp = document.createElement('span'); if (cls) sp.className = cls; sp.textContent = x; l1.appendChild(sp); };
+      addSpan(hp.at); addSpan(hp.label); addSpan(hp.type, 'tag'); addSpan(hp.nums);
+      li.appendChild(l1);
+      if (hp.l2.length > 0) { var l2 = document.createElement('div'); l2.className = 'hist-l2 sub'; l2.textContent = hp.l2.join('　'); li.appendChild(l2); }
       if (hr && it && typeof it.historyId === 'string') {
         hr.last = it.historyId;
         if (it.restorable === true && !hr.unavailable) {
@@ -2563,8 +2818,8 @@
         if (o2.kind === 'notFound' || o2.kind === 'conflict') {
           // 続きの位置が見つからない・食い違い（§8.1・§10.3）: 出した行は古いので消し、ロールと履歴を先頭から読み直す（プレビューの同じ符号と同じ）
           var rr = rereadRollAndHistory(id);
-          if (rr === true || rr === 'pending') result('履歴の続きの位置が見つからないか、食い違いがあります。ロールと履歴を読み直します');
-          else if (rr === 'cleared') result('履歴の続きの位置が見つからないか、食い違いがあります。履歴を閉じました');
+          if (rr === true || rr === 'pending') resultBad('read', '履歴の続きの位置が見つからないか、食い違いがあります。ロールと履歴を読み直します');
+          else if (rr === 'cleared') resultBad('read', '履歴の続きの位置が見つからないか、食い違いがあります。履歴を閉じました');
           else setText('roll-history-note', '見つからないか、食い違いがあります。もう一度「履歴を見る」を押してください');
           renderAll();
           return false;
@@ -2640,7 +2895,7 @@
         if (o.kind === 'notFound' || o.kind === 'conflict') {
           // 見つからない・食い違い（§10.3）: 閉じて、ロールと履歴を読み直す
           state.restore = null;
-          result('見つからないか、食い違いがあります');
+          resultBad('read', '見つからないか、食い違いがあります');
           rereadRollAndHistory(rs.rollId);
         } else {
           rs.problem = o.text;
@@ -2842,7 +3097,8 @@
     if (!state.pending) {
       if (mine && !(o.outcome === 'failed' && code === 'NOTE_TOO_LONG')) { state.flags.form = null; state.flags.memo = ''; } // メモが長すぎるときだけ入力に戻す
     }
-    result(text);
+    resultAs('op', text);
+    markOutcome(o, p);
     if (o.outcome === 'success') {
       var seqNow = state.resultSeq;
       setTimeout(function () { if (state.resultSeq === seqNow) { result(''); renderAll(); } }, SUCCESS_SHOW_MS);
@@ -3388,6 +3644,8 @@
   // ---- つなぐ ----
   function wire() {
     if (cfg.label) { setText('env-label', cfg.label); show('env-label', true); }
+    $('list-search').addEventListener('input', function () { applySearch(); });
+    if (window.addEventListener) window.addEventListener('resize', fitDock);
     $('list-reload').addEventListener('click', function () { loadList(); });
     $('to-admin').addEventListener('click', function () { openAdmin(); });
     $('fabric-back').addEventListener('click', function () { loadList(); });
@@ -3459,7 +3717,7 @@
     $('flag-memo').addEventListener('input', function (e) { if (!state.flags.form || (state.pending && state.pending.kind === 'resolve')) return; state.flags.memo = e.target.value; renderFlags(); });
     $('pending-open').addEventListener('click', function () { var p = state.pending; if (!p) return; if (p.rollId) openRoll(p.rollId); else if (p.fabricId) openFabric(p.fabricId); });
     // 入荷登録（AC-U-I-*）
-    $('fabric-intake').addEventListener('click', openIntake);
+    $('fabric-intake').addEventListener('click', function () { openIntake(); });
     $('intake-back').addEventListener('click', function () { var it = state.intake; var fid = it ? it.fabricId : state.fabricId; if (fid) openFabric(fid); else loadList(); });
     $('count-minus').addEventListener('click', function () { intakeChange(function (x) { x.form.count = L.countStep(x.form.count, -1); x.form.lengths = L.lengthsForCount(x.form.lengths, x.form.count, x.std); x.reached = Math.min(x.reached, x.form.count - 1); }); });
     $('count-plus').addEventListener('click', function () { intakeChange(function (x) { x.form.count = L.countStep(x.form.count, 1); x.form.lengths = L.lengthsForCount(x.form.lengths, x.form.count, x.std); }); });

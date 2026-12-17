@@ -15,42 +15,184 @@
   <script src="logic.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 12px; line-height: 1.5; max-width: 640px; }
-    h1 { font-size: 1.15rem; margin: 4px 0; } h2 { font-size: 1.05rem; margin: 4px 0; }
-    section { margin: 12px 0; }
-    button { font-size: 1rem; padding: 8px 12px; margin: 4px 4px 4px 0; min-height: 44px; }
-    ul.rows { list-style: none; padding: 0; margin: 0; }
-    ul.rows li { border: 1px solid #ccc; border-radius: 6px; margin: 6px 0; padding: 0; }
-    ul.rows li button { width: 100%; text-align: left; margin: 0; border: 0; background: transparent; }
-    .label { font-weight: bold; }
-    .muted { color: #555; font-size: 0.9rem; }
-    .msg { border-left: 4px solid #666; padding: 6px 10px; background: #f4f4f4; min-height: 1.5em; }
-    .unsaved { font-weight: bold; border: 2px solid #000; padding: 0 6px; margin-left: 8px; }
-    .value { font-size: 1.4rem; font-weight: bold; }
-    dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; } dt { color: #555; } dd { margin: 0; }
-    .env { background: #fff3c4; border: 1px solid #c9a800; padding: 2px 8px; display: inline-block; }
-    pre { white-space: pre-wrap; word-break: break-all; background: #f6f6f6; padding: 6px; font-size: 0.85rem; }
-    footer { margin-top: 24px; color: #555; font-size: 0.8rem; }
-    .sending { font-weight: bold; margin-left: 4px; }
-    .pressed { opacity: 0.55; }
-    .notice { border-left: 4px solid #b00; padding: 6px 10px; background: #fdecec; }
-    input[type=range] { width: 100%; height: 44px; margin: 8px 0; }
-    ul.hist { list-style: none; padding: 0; margin: 6px 0; font-size: 0.9rem; } ul.hist li { border-bottom: 1px solid #ddd; padding: 4px 0; }
+    /* 見た目は基準 docs/design/uilook-acceptance-20261216.md 第3版（計画 zc-2026-12-uilook ── モック zaiko-chan-v0.1 の色と形）。
+       部品の id は変えない（前提 5）。行は li > button のまま。 */
+    :root {
+      color-scheme: light;
+      --page: #f4f7fb; --surface: #ffffff; --ink: #10233d; --muted: #52647a; --line: #dce5ef;
+      --blue: #1756bd; --strong: #1049a7; --soft: #e9f1fe; --teal: #12634e; --teal-soft: #e5f5ef;
+      --amber: #815016; --amber-soft: #fff2df; --danger: #b42318; --danger-soft: #fdecea; --gray-soft: #eef2f6;
+      --total-bg: #eaf2ff; --total-line: #d7e5fb; --off: #e1e7ef; --sec-line: #b6c9e7; --ok-line: #b6ddcb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font-size: 15px; line-height: 1.5;
+      font-family: system-ui, "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic UI", sans-serif; font-synthesis: none; }
+    button, input, select, textarea { font: inherit; }
+    h1, h2, h3, p { margin: 0; }
+    :focus-visible { outline: 3px solid #527deb; outline-offset: 3px; }
     [hidden] { display: none !important; }
+
+    /* 上の帯（M-30） */
+    .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 60px;
+      padding: 3px max(14px, calc((100% - 640px) / 2 + 14px)); background: var(--surface); border-bottom: 1px solid var(--line); }
+    .topbar .lead { display: flex; align-items: center; min-width: 0; }
+    .brand { width: 33px; height: 33px; border-radius: 10px; background: var(--soft); color: var(--blue); display: grid; place-items: center; margin-right: 6px; }
+    .back { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--blue); font-weight: 800; padding: 0 8px; margin: 0; border-radius: 9px; white-space: nowrap; }
+    .back:hover { background: var(--soft); }
+    #topbar-title { font-size: 15px; font-weight: 800; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .topbar.home #topbar-title { text-align: left; font-size: 18px; }
+    .env { font-size: 12px; font-weight: 800; color: var(--amber); background: var(--amber-soft); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+
+    /* 本文（M-41） */
+    main { width: 100%; max-width: 640px; margin: 0 auto; padding: 16px 18px; }
+    main > * + * { margin-top: 12px; }
+    section > * + * { margin-top: 12px; }
+    .eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .16em; color: var(--blue); }
+    #list-heading, #roll-title, #intake-title { font-size: 25px; font-weight: 800; letter-spacing: -.02em; line-height: 1.35; }
+    h2, h3 { font-size: 15px; font-weight: 800; }
+    .sub, .muted { color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+    .card + .card { margin-top: 12px; } /* 入れ物の中で続くカードにも、section の中と同じ間を空ける */
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .section-heading { display: flex; align-items: center; gap: 10px; }
+    .section-heading h2 { margin-right: auto; }
+
+    /* ボタン（M-33〜M-35・M-40） */
+    button { min-height: 44px; min-width: 44px; padding: 8px 12px; margin: 0; border-radius: 10px; border: 1px solid var(--sec-line);
+      background: var(--surface); color: var(--strong); font-weight: 700; cursor: pointer; }
+    button:hover { background: var(--soft); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { width: 100%; min-height: 46px; background: var(--blue); color: #fff; border-color: transparent; font-weight: 800; }
+    button.primary:hover { background: var(--strong); }
+    button.primary:disabled { opacity: 1; background: var(--off); color: var(--muted); border-color: var(--off); }
+    button.danger, button[data-act="retire"], button[data-restore] { color: var(--danger); }
+    .pressed { opacity: 0.55; }
+
+    /* 欄（M-39）と検索（M-50） */
+    input[type=text], input[type=search], input[type=date], select, textarea { width: 100%; min-height: 44px; padding: 8px 10px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font-size: 15px; }
+    textarea { min-height: 66px; }
+    label { font-size: 15px; }
+    .search { display: block; }
+
+    /* 一覧の行（E-2・E-3）と写真の小さい写し（M-42） */
+    ul.rows, ul.list { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+    ul.rows > li, ul.list > li { margin: 0; }
+    ul.list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; } /* 行のカード（M-32） */
+    ul.list > li:hover { border-color: #9bb8e9; }
+    .rowbtn { width: 100%; text-align: left; display: grid; align-items: center; gap: 9px; padding: 10px; min-height: 70px;
+      background: transparent; border: 0; border-radius: 14px; color: var(--ink); font-weight: 400; }
+    .rowbtn:hover { background: transparent; }
+    .fabric-row { grid-template-columns: 47px minmax(0, 1fr) auto 12px; }
+    .roll-row { grid-template-columns: minmax(0, 1fr) auto 12px; min-height: 60px; }
+    .thumb { width: 47px; height: 47px; border-radius: 8px; border: 1px solid var(--line); background: var(--gray-soft); overflow: hidden; display: block; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .head-thumb { width: 47px; height: 47px; flex: none; }
+    .fname { font-weight: 800; font-size: 15px; line-height: 1.35; }
+    .amount { color: var(--blue); text-align: right; white-space: nowrap; }
+    .amount .sub { display: block; }
+    .total { font-size: 22px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .val { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .big { font-size: 29px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .unit { font-size: 15px; font-weight: 800; margin-left: 2px; }
+    .chev { color: var(--muted); font-size: 18px; }
+    ul.rows li > button:not(.rowbtn) { width: auto; }
+
+    /* 札（M-6〜M-10・M-36） */
+    .tag { display: inline-block; font-size: 12px; font-weight: 800; white-space: nowrap; border-radius: 6px; padding: 2px 6px; line-height: 1.5; color: var(--strong); background: var(--soft); }
+    .tag.teal { color: var(--teal); background: var(--teal-soft); }
+    .tag.amber { color: var(--amber); background: var(--amber-soft); }
+    .tag.gray { color: var(--muted); background: var(--gray-soft); }
+    .tag.danger { color: var(--danger); background: var(--danger-soft); }
+
+    /* 生地詳細（E-10〜E-14） */
+    .fabric-head { display: flex; gap: 10px; align-items: center; }
+    #fabric-title { font-size: 22px; font-weight: 800; line-height: 1.35; }
+    #fabric-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--total-bg); border: 1px solid var(--total-line); border-radius: 14px; padding: 11px 12px; }
+    #fabric-summary .amount { text-align: left; }
+    #fabric-summary .counts { display: grid; gap: 2px; white-space: nowrap; }
+    #fabric-photos, #photo-retired { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+    /* 写しは枠の幅に合わせる（app.js が付ける上限 160px より枠が狭いときに隣と重ならないように） */
+    #fabric-photos img, #photo-retired img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; display: block; }
+    #fabric-photos li > button, #photo-retired li > button { width: 100%; margin-top: 6px; }
+    #dock-fabric > button { width: 100%; } /* モックのとおり全幅の副ボタン（M-37・E-10） */
+
+    /* ロール詳細（E-20〜E-24） */
+    .roll-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .adjust-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .readout { color: var(--blue); display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+    #adjusted, #intake-len { font-size: 42px; font-weight: 800; letter-spacing: -.05em; line-height: 1.16; font-variant-numeric: tabular-nums; }
+    input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--blue); display: block; }
+    .ticks { position: relative; height: 20px; margin: 0 10px; color: var(--muted); }
+    .tick { position: absolute; top: 0; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.5; }
+    .tick.center { transform: translateX(-50%); }
+    .tick.end { transform: translateX(-100%); }
+    .stepbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .stepbar button { padding: 8px 4px; }
+    .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+    .seg label { flex: 1 1 0; min-height: 44px; min-width: 64px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--sec-line);
+      border-radius: 10px; background: var(--surface); color: var(--strong); font-weight: 700; cursor: pointer; padding: 6px 10px; }
+    .seg label:has(input:checked) { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .seg input { margin: 0; accent-color: #fff; }
+    dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+    dl.kv dt { color: var(--muted); } dl.kv .sep { display: none; } dl.kv dd { margin: 0; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
+
+    /* 下の固定の帯（M-37） */
+    .dock { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 640px; z-index: 5; margin: 0;
+      padding: 9px 18px calc(10px + env(safe-area-inset-bottom)); background: #f4f7fbf7; border-top: 1px solid var(--line); }
+    .dock > * + * { margin-top: 6px; }
+    .dock .pair { display: flex; gap: 8px; align-items: stretch; }
+    .dock .pair > button:not(.primary) { flex: none; }
+    .dock .pair > .primary { flex: 1 1 auto; width: auto; }
+
+    /* 知らせ（E-50〜E-53） */
+    .msg { border-radius: 9px; padding: 8px 12px; background: var(--gray-soft); color: var(--muted); font-size: 15px; }
+    .msg:empty { display: none; }
+    #result.ok { background: var(--teal-soft); color: var(--teal); border: 1px solid var(--ok-line); }
+    #result.bad, #msg.bad { background: var(--danger-soft); color: var(--danger); } /* 結果の欄・読み込みの欄に出る失敗の文（E-52） */
+    #pending-bar { background: var(--amber-soft); color: var(--amber); }
+    #pending-bar button { margin: 6px 6px 0 0; }
+    .notice { border-radius: 9px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); }
+    .sending { font-weight: 800; margin-left: 4px; }
+
+    /* 履歴（E-42） */
+    ul.hist { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+    ul.hist > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+    #notice-list > li { background: transparent; border: 0; padding: 0; border-radius: 0; }
+    .hist-l1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+    .hist-l2 { margin-top: 2px; }
+    ul.hist li > button { margin-top: 6px; display: block; margin-left: auto; } /* 戻すボタンはカードの右下（E-42・M-35） */
+
+    /* 管理者の画面（E-40・E-41） */
+    #master-list > li, #admin-list > li, #flag-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
+    #master-list > li > [data-act="retire"] { margin-left: auto; }
+
+    pre { white-space: pre-wrap; word-break: break-all; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 6px; font-size: 13px; }
+    details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+    footer { color: var(--muted); font-size: 13px; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>在庫ちゃん</h1>
-    <span id="env-label" class="env" hidden></span>
-    <span id="who" class="muted"></span>
-    <button type="button" id="switch-account" hidden>別のアカウントに替える</button>
+  <header id="topbar" class="topbar home">
+    <div class="lead">
+      <span id="topbar-brand" class="brand" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="6" cy="10" rx="3.2" ry="6.5"/><path d="M6 3.5h8.5c1.8 0 3.2 2.9 3.2 6.5s-1.4 6.5-3.2 6.5H6"/><ellipse cx="6" cy="10" rx="1" ry="2"/></svg></span>
+      <button type="button" id="fabric-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="roll-back" class="back" hidden>‹ 生地</button>
+      <button type="button" id="intake-back" class="back" hidden>‹ 生地</button>
+      <button type="button" id="admin-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="master-back" class="back" hidden>‹ 一覧</button>
+    </div>
+    <strong id="topbar-title">在庫ちゃん</strong>
+    <span id="env-label" class="tag env" hidden></span>
   </header>
 
+  <main>
   <div id="msg" class="msg" role="status" aria-live="polite"></div>
   <div id="cache-note" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result" class="msg" role="status" aria-live="polite" hidden></div>
-  <div id="result-rolls" hidden></div>
+  <div id="result-rolls" class="row" hidden></div>
   <div id="notice" class="notice" role="alert" hidden>
     <ul id="notice-list" class="hist"></ul>
   </div>
@@ -68,182 +210,226 @@
   </section>
 
   <section id="view-list" hidden>
-    <h2>生地の一覧</h2>
-    <button type="button" id="list-reload">読み直す</button>
-    <button type="button" id="to-admin" hidden>確認の一覧（管理者）</button>
-    <button type="button" id="to-master" hidden>生地マスタ（管理者）</button>
-    <ul id="fabric-list" class="rows"></ul>
+    <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
+    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button></div>
+    <div>
+      <p class="eyebrow">FABRIC INVENTORY</p>
+      <h1 id="list-heading">生地を探す</h1>
+      <p class="sub">生地を選ぶと、ロールごとの残量を確かめられます。</p>
+    </div>
+    <label class="search"><input type="search" id="list-search" placeholder="生地名・カラー・記号で探す" aria-label="生地名・カラー・記号で探す" autocomplete="off"></label>
+    <div class="section-heading"><h2>生地一覧</h2><span id="list-count" class="sub"></span><button type="button" id="list-reload">読み直す</button></div>
+    <ul id="fabric-list" class="list"></ul>
+    <p id="list-nomatch" class="sub" hidden></p>
   </section>
 
   <section id="view-fabric" hidden>
-    <button type="button" id="fabric-back">← 一覧へ</button>
-    <h2 id="fabric-title"></h2>
-    <p id="fabric-summary"></p>
+    <div class="fabric-head">
+      <span id="fabric-head-thumb" class="thumb head-thumb"></span>
+      <div><h1 id="fabric-title"></h1><p id="fabric-sub" class="sub"></p></div>
+    </div>
     <p id="fabric-note" class="muted" hidden></p>
+    <div id="fabric-summary"></div>
+    <p id="fabric-deletewait" class="sub" hidden></p>
+    <div class="section-heading"><h2>ロール一覧</h2><span id="fabric-rolls-count" class="sub" hidden></span></div>
+    <ul id="roll-list" class="list"></ul>
+    <h2>写真</h2>
     <ul id="fabric-photos" class="rows"></ul>
     <p id="photo-note" class="muted" hidden></p>
     <button type="button" id="photo-add" hidden>写真を追加</button>
     <button type="button" id="photo-retry" hidden>同じ写真でもう一度送る</button>
     <input type="file" id="photo-file" accept="image/*" hidden>
-    <div id="photo-swap" hidden>
+    <div id="photo-swap" class="card" hidden>
       <p>表示中が 3 枚です。入れ替える写真を選んでください（選んだ写真は退避になります）。</p>
-      <div id="photo-swap-list"></div>
+      <div id="photo-swap-list" class="row"></div>
       <button type="button" id="photo-swap-cancel">やめる</button>
     </div>
-    <div id="photo-retired-box" hidden>
+    <div id="photo-retired-box" class="card" hidden>
       <h3>退避の写真（管理者）</h3>
       <ul id="photo-retired" class="rows"></ul>
     </div>
-    <button type="button" id="fabric-intake" hidden>入荷ロールを追加</button>
-    <ul id="roll-list" class="rows"></ul>
     <button type="button" id="fabric-history">履歴を見る</button>
-    <p id="fabric-history-note" class="muted" hidden></p>
     <ul id="fabric-history-list" class="hist"></ul>
+    <p id="fabric-history-note" class="muted" hidden></p>
+    <div id="dock-fabric" class="dock" hidden>
+      <button type="button" id="fabric-intake" hidden>＋ 入荷ロールを追加</button>
+    </div>
   </section>
 
   <section id="view-intake" hidden>
-    <button type="button" id="intake-back">← 生地へ</button>
-    <h2 id="intake-title"></h2>
+    <div>
+      <p id="intake-sub" class="sub"></p>
+      <h1 id="intake-title"></h1>
+    </div>
+    <p><span id="intake-step" class="tag"></span></p>
     <div id="intake-head" hidden>
-      <p>本数（1〜<span id="intake-max"></span> 本）</p>
-      <button type="button" id="count-minus">−1 本</button>
-      <span id="intake-count" class="value"></span>
-      <button type="button" id="count-plus">＋1 本</button>
-      <p id="intake-std" class="muted"></p>
-      <p><label for="in-date">入荷日</label><br><input type="date" id="in-date" style="font-size:1rem"></p>
-      <p><label for="in-supplier">仕入先（任意・100 字まで）</label><br><input type="text" id="in-supplier" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="in-project">案件番号（任意・100 字まで）</label><br><input type="text" id="in-project" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="in-note">備考（任意・500 字まで）</label><br><textarea id="in-note" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
-      <!-- ロールの属性 3 つ（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-1）。見た目の仕上げは別の計画 -->
-      <p>所有者<br><label><input type="radio" id="in-owner-self" name="in-owner"> 自社</label> <label><input type="radio" id="in-owner-other" name="in-owner"> ほか</label><br>
-        <input type="text" id="in-owner-name" maxlength="100" aria-label="所有者の名前（100 字まで）" placeholder="所有者の名前" style="width:100%;font-size:1rem" hidden></p>
-      <div id="in-width-row"><p>生地幅（任意）: <span id="in-width-value" class="value"></span></p><div id="in-width-choices"></div><div id="in-width-steps"></div></div>
-      <p>内表か外表か<br><label><input type="radio" id="in-face-in" name="in-face"> 内表</label> <label><input type="radio" id="in-face-out" name="in-face"> 外表</label></p>
-      <p id="intake-head-problems" class="msg" style="white-space:pre-line" hidden></p>
-      <button type="button" id="intake-to-lengths">長さを合わせる →</button>
+      <div class="card">
+        <h2>本数</h2>
+        <p class="sub">1〜<span id="intake-max"></span> 本</p>
+        <div class="row"><button type="button" id="count-minus">−1 本</button><span id="intake-count" class="val"></span><button type="button" id="count-plus">＋1 本</button></div>
+        <p id="intake-std" class="muted"></p>
+      </div>
+      <div class="card">
+        <h2>付帯情報</h2>
+        <p><label for="in-date">入荷日</label><br><input type="date" id="in-date"></p>
+        <p><label for="in-supplier">仕入先（任意・100 字まで）</label><br><input type="text" id="in-supplier" maxlength="100"></p>
+        <p><label for="in-project">案件番号（任意・100 字まで）</label><br><input type="text" id="in-project" maxlength="100"></p>
+        <p><label for="in-note">備考（任意・500 字まで）</label><br><textarea id="in-note" rows="2" maxlength="500"></textarea></p>
+      </div>
+      <!-- ロールの属性 3 つ（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-1）。切り替えの形は見た目だけで、中は今のラジオ（M-38） -->
+      <div class="card">
+        <h2>ロールの属性</h2>
+        <p>所有者</p>
+        <div class="seg"><label><input type="radio" id="in-owner-self" name="in-owner"> 自社</label><label><input type="radio" id="in-owner-other" name="in-owner"> ほか</label></div>
+        <p><input type="text" id="in-owner-name" maxlength="100" aria-label="所有者の名前（100 字まで）" placeholder="所有者の名前" hidden></p>
+        <div id="in-width-row"><p>生地幅（任意）: <span id="in-width-value" class="val"></span></p><div id="in-width-choices" class="row"></div><div id="in-width-steps" class="row"></div></div>
+        <p>内表か外表か</p>
+        <div class="seg"><label><input type="radio" id="in-face-in" name="in-face"> 内表</label><label><input type="radio" id="in-face-out" name="in-face"> 外表</label></div>
+      </div>
     </div>
-    <div id="intake-roll" hidden>
-      <p id="intake-roll-pos" class="label"></p>
-      <p><span id="intake-len" class="value"></span><br><span id="intake-formula"></span></p>
-      <div id="intake-steps"></div>
-      <button type="button" id="intake-prev">← 戻る</button>
-      <button type="button" id="intake-next"></button>
+    <div id="intake-roll" class="card" hidden>
+      <h2>入荷時の長さ</h2>
+      <p id="intake-roll-pos" class="sub"></p>
+      <p class="readout"><span id="intake-len"></span><span class="unit">m</span></p>
+      <p id="intake-formula" class="sub"></p>
+      <p id="intake-nostd" class="sub" hidden></p>
+      <div id="intake-steps" class="stepbar"></div>
     </div>
-    <div id="intake-confirm" hidden>
-      <p>この内容で登録します。確かめてください。</p>
-      <ul id="intake-lines"></ul>
+    <div id="intake-confirm" class="card" hidden>
+      <h2>この内容で登録します</h2>
+      <p class="sub">確かめてください。</p>
+      <dl id="intake-lines" class="kv"></dl>
       <p id="intake-problems" class="msg" style="white-space:pre-line" hidden></p>
-      <button type="button" id="intake-edit">← 戻って直す</button>
-      <button type="button" id="intake-send">この内容で登録する</button>
-      <span id="intake-sending" class="sending" hidden>送っています…</span>
+    </div>
+    <div id="dock-intake" class="dock">
+      <p id="intake-head-problems" class="msg" style="white-space:pre-line" hidden></p>
+      <button type="button" id="intake-to-lengths" class="primary">長さを合わせる →</button>
+      <div class="pair"><button type="button" id="intake-prev">← 戻る</button><button type="button" id="intake-next" class="primary"></button></div>
+      <div class="pair"><button type="button" id="intake-edit">← 戻って直す</button><button type="button" id="intake-send" class="primary">この内容で登録する</button></div>
+      <p><span id="intake-sending" class="sending" hidden>送っています…</span></p>
     </div>
   </section>
 
   <section id="view-roll" hidden>
-    <button type="button" id="roll-back">← 生地へ</button>
-    <h2 id="roll-title"></h2>
-    <dl id="roll-fields"></dl>
-    <div id="adjust" hidden>
-      <p>保存する残量: <span id="unsaved" class="unsaved" hidden>未保存</span><br><span id="adjusted" class="value"></span></p>
+    <div class="roll-heading">
+      <div><p id="roll-sub" class="sub"></p><h1 id="roll-title"></h1></div>
+      <span id="roll-tag" class="tag" hidden></span>
+    </div>
+    <div id="adjust" class="card" hidden>
+      <div class="adjust-top"><h2>ロールの残量</h2><span id="unsaved" class="tag teal" hidden>保存済み</span></div>
+      <p class="readout"><span id="adjusted"></span><span class="unit">m</span><span id="adjust-initial" class="sub"></span></p>
       <input type="range" id="gauge" min="0" step="1" aria-label="残量のゲージ">
-      <div id="steps"></div>
+      <div id="gauge-ticks" class="ticks" aria-hidden="true"></div>
+      <div id="steps" class="stepbar"></div>
+      <p id="adjust-note" class="sub"></p>
       <div id="type-row" hidden>
         <p>減らす理由を選んでください:</p>
+        <div class="seg">
         <label><input type="radio" name="save-type" value="use"> 使用</label>
         <label><input type="radio" name="save-type" value="discard"> 廃棄</label>
+        </div>
       </div>
       <div id="reason-row" hidden>
         <label for="reason">コメント（任意・500 字まで）</label><br>
-        <textarea id="reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea>
+        <textarea id="reason" rows="2" maxlength="500"></textarea>
       </div>
-      <button type="button" id="save">保存</button>
-      <p id="save-wait" class="muted" hidden></p>
     </div>
-    <div id="roll-edit" hidden>
+    <div class="card">
+      <h2>ロールの情報</h2>
+      <dl id="roll-fields" class="kv"></dl>
+    </div>
+    <div id="roll-edit" class="row" hidden>
       <button type="button" id="corr-open">入荷時長さを直す</button>
       <button type="button" id="info-open">付帯情報を直す</button>
       <p id="roll-edit-wait" class="muted" hidden></p>
     </div>
-    <div id="corr-form" hidden>
-      <p>新しい入荷時長さ:<br><span id="corr-len" class="value"></span></p>
-      <div id="corr-steps"></div>
-      <p><label for="corr-reason">コメント（任意・500 字まで）</label><br><textarea id="corr-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+    <div id="corr-form" class="card" hidden>
+      <p>新しい入荷時長さ:<br><span id="corr-len" class="val"></span></p>
+      <div id="corr-steps" class="stepbar"></div>
+      <p><label for="corr-reason">コメント（任意・500 字まで）</label><br><textarea id="corr-reason" rows="2" maxlength="500"></textarea></p>
       <ul id="corr-lines"></ul>
       <p id="corr-problems" class="msg" style="white-space:pre-line" hidden></p>
-      <button type="button" id="corr-cancel">やめる</button>
-      <button type="button" id="corr-send">この長さで直す</button>
+      <div class="row"><button type="button" id="corr-cancel">やめる</button>
+      <button type="button" id="corr-send" class="primary">この長さで直す</button></div>
     </div>
-    <div id="info-form" hidden>
-      <p><label for="info-date">入荷日</label><br><input type="date" id="info-date" style="font-size:1rem"></p>
-      <p><label for="info-supplier">仕入先（100 字まで）</label><br><input type="text" id="info-supplier" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="info-project">案件番号（100 字まで）</label><br><input type="text" id="info-project" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="info-note">備考（500 字まで）</label><br><textarea id="info-note" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+    <div id="info-form" class="card" hidden>
+      <p><label for="info-date">入荷日</label><br><input type="date" id="info-date"></p>
+      <p><label for="info-supplier">仕入先（100 字まで）</label><br><input type="text" id="info-supplier" maxlength="100"></p>
+      <p><label for="info-project">案件番号（100 字まで）</label><br><input type="text" id="info-project" maxlength="100"></p>
+      <p><label for="info-note">備考（500 字まで）</label><br><textarea id="info-note" rows="2" maxlength="500"></textarea></p>
       <!-- ロールの属性 3 つ（基準 AC-RA-U-5）: 選ばなければ送らない -->
-      <p>所有者<br><label><input type="radio" id="info-owner-self" name="info-owner"> 自社</label> <label><input type="radio" id="info-owner-other" name="info-owner"> ほか</label><br>
-        <input type="text" id="info-owner-name" maxlength="100" aria-label="所有者の名前（100 字まで）" placeholder="所有者の名前" style="width:100%;font-size:1rem" hidden></p>
-      <div id="info-width-row"><p>生地幅: <span id="info-width-value" class="value"></span></p><div id="info-width-choices"></div><div id="info-width-steps"></div></div>
-      <p>内表か外表か<br><label><input type="radio" id="info-face-in" name="info-face"> 内表</label> <label><input type="radio" id="info-face-out" name="info-face"> 外表</label></p>
-      <p><label for="info-reason">コメント（任意・500 字まで）</label><br><textarea id="info-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <p>所有者</p>
+      <div class="seg"><label><input type="radio" id="info-owner-self" name="info-owner"> 自社</label><label><input type="radio" id="info-owner-other" name="info-owner"> ほか</label></div>
+      <p><input type="text" id="info-owner-name" maxlength="100" aria-label="所有者の名前（100 字まで）" placeholder="所有者の名前" hidden></p>
+      <div id="info-width-row"><p>生地幅: <span id="info-width-value" class="val"></span></p><div id="info-width-choices" class="row"></div><div id="info-width-steps" class="row"></div></div>
+      <p>内表か外表か</p>
+      <div class="seg"><label><input type="radio" id="info-face-in" name="info-face"> 内表</label><label><input type="radio" id="info-face-out" name="info-face"> 外表</label></div>
+      <p><label for="info-reason">コメント（任意・500 字まで）</label><br><textarea id="info-reason" rows="2" maxlength="500"></textarea></p>
       <ul id="info-lines"></ul>
       <p id="info-problems" class="msg" style="white-space:pre-line" hidden></p>
-      <button type="button" id="info-cancel">やめる</button>
-      <button type="button" id="info-send">この内容で直す</button>
+      <div class="row"><button type="button" id="info-cancel">やめる</button>
+      <button type="button" id="info-send" class="primary">この内容で直す</button></div>
     </div>
-    <button type="button" id="roll-reload">読み直す</button>
-    <button type="button" id="roll-history">履歴を見る</button>
-    <p id="roll-history-note" class="muted" hidden></p>
+    <div class="row"><button type="button" id="roll-reload">読み直す</button>
+    <button type="button" id="roll-history">履歴を見る</button></div>
     <ul id="roll-history-list" class="hist"></ul>
+    <p id="roll-history-note" class="muted" hidden></p>
     <button type="button" id="roll-history-more" hidden>もっと見る</button>
-    <div id="restore-form" hidden>
+    <div id="restore-form" class="card" hidden>
       <h3>この変更の前へ戻す</h3>
       <p id="restore-loading" class="muted" hidden>確かめています…</p>
       <ul id="restore-lines"></ul>
       <p id="restore-problem" class="msg" style="white-space:pre-line" hidden></p>
-      <p id="restore-reason-row" hidden><label for="restore-reason" id="restore-reason-label">理由（任意・500 字まで）</label><br><textarea id="restore-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
-      <button type="button" id="restore-cancel">やめる</button>
-      <button type="button" id="restore-send" hidden>戻す</button>
+      <p id="restore-reason-row" hidden><label for="restore-reason" id="restore-reason-label">理由（任意・500 字まで）</label><br><textarea id="restore-reason" rows="2" maxlength="500"></textarea></p>
+      <div class="row"><button type="button" id="restore-cancel">やめる</button>
+      <button type="button" id="restore-send" class="primary" hidden>戻す</button></div>
+    </div>
+    <div id="dock-roll" class="dock" hidden>
+      <p id="save-wait" class="muted" hidden></p>
+      <button type="button" id="save" class="primary">保存</button>
     </div>
   </section>
 
   <section id="view-admin" hidden>
-    <button type="button" id="admin-back">← 一覧へ</button>
-    <h2>確認の一覧（管理者）</h2>
+    <h1>確認の一覧</h1>
     <p id="admin-unjudged" hidden></p>
-    <p id="admin-empty" hidden>確かめが要る操作はありません。</p>
+    <p id="admin-empty" class="sub" hidden>確かめが要る操作はありません。</p>
     <ul id="admin-list" class="rows"></ul>
-    <h3>要確認の印（不自然な繰り返し）</h3>
+    <h2>要確認の印（不自然な繰り返し）</h2>
     <p id="flag-note" class="muted" hidden></p>
     <ul id="flag-list" class="rows"></ul>
     <button type="button" id="flag-more" hidden>もっと見る</button>
-    <div id="flag-form" hidden>
+    <div id="flag-form" class="card" hidden>
       <p id="flag-target"></p>
-      <p><label for="flag-memo">メモ（任意・500 字まで）</label><br><textarea id="flag-memo" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
-      <button type="button" id="flag-cancel">やめる</button>
-      <button type="button" id="flag-send">確認済みにする</button>
+      <p><label for="flag-memo">メモ（任意・500 字まで）</label><br><textarea id="flag-memo" rows="2" maxlength="500"></textarea></p>
+      <div class="row"><button type="button" id="flag-cancel">やめる</button>
+      <button type="button" id="flag-send" class="primary">確認済みにする</button></div>
     </div>
   </section>
 
   <section id="view-master" hidden>
-    <button type="button" id="master-back">← 一覧へ</button>
-    <h2>生地マスタ（管理者）</h2>
-    <button type="button" id="master-reload">読み直す</button>
-    <button type="button" id="master-new">生地を登録</button>
+    <h1>生地マスタ</h1>
+    <div class="row"><button type="button" id="master-reload">読み直す</button>
+    <button type="button" id="master-new">生地を登録</button></div>
     <p id="master-note" class="muted" hidden></p>
     <ul id="master-list" class="rows"></ul>
-    <div id="master-form" hidden>
+    <div id="master-form" class="card" hidden>
       <h3 id="mf-title"></h3>
-      <p><label for="mf-type">種類</label><br><select id="mf-type" style="font-size:1rem"></select></p>
-      <p><label for="mf-code">記号（例 M08）</label><br><input type="text" id="mf-code" maxlength="4" style="font-size:1rem"></p>
-      <p><label for="mf-maker">品番</label><br><input type="text" id="mf-maker" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="mf-name">生地名</label><br><input type="text" id="mf-name" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="mf-color">カラー</label><br><input type="text" id="mf-color" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="mf-supplier">仕入先（任意・100 字まで）</label><br><input type="text" id="mf-supplier" maxlength="100" style="width:100%;font-size:1rem"></p>
-      <p><label for="mf-std">標準の長さ（m・任意）</label><br><input type="text" id="mf-std" inputmode="decimal" style="font-size:1rem"></p>
-      <p><label for="mf-note">備考（任意・500 字まで）</label><br><textarea id="mf-note" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
-      <p id="mf-reason-row" hidden><label for="mf-reason">コメント（任意・500 字まで）</label><br><textarea id="mf-reason" rows="2" maxlength="500" style="width:100%;font-size:1rem"></textarea></p>
+      <p id="mf-loading" class="msg" hidden></p>
+      <div id="mf-fields">
+      <p><label for="mf-type">種類</label><br><select id="mf-type"></select></p>
+      <p><label for="mf-code">記号（例 M08）</label><br><input type="text" id="mf-code" maxlength="4"></p>
+      <p><label for="mf-maker">品番</label><br><input type="text" id="mf-maker" maxlength="100"></p>
+      <p><label for="mf-name">生地名</label><br><input type="text" id="mf-name" maxlength="100"></p>
+      <p><label for="mf-color">カラー</label><br><input type="text" id="mf-color" maxlength="100"></p>
+      <p><label for="mf-supplier">仕入先（任意・100 字まで）</label><br><input type="text" id="mf-supplier" maxlength="100"></p>
+      <p><label for="mf-std">標準の長さ（m・任意）</label><br><input type="text" id="mf-std" inputmode="decimal"></p>
+      <p><label for="mf-note">備考（任意・500 字まで）</label><br><textarea id="mf-note" rows="2" maxlength="500"></textarea></p>
+      <p id="mf-reason-row" hidden><label for="mf-reason">コメント（任意・500 字まで）</label><br><textarea id="mf-reason" rows="2" maxlength="500"></textarea></p>
       <p id="mf-problems" class="msg" style="white-space:pre-line" hidden></p>
-      <button type="button" id="mf-cancel">やめる</button>
-      <button type="button" id="mf-send">保存</button>
+      </div>
+      <div class="row"><button type="button" id="mf-cancel">やめる</button>
+      <button type="button" id="mf-send" class="primary">保存</button></div>
     </div>
   </section>
 
@@ -275,12 +461,13 @@
     <pre id="dev-out"></pre>
   </section>
 
-  <details id="details">
+  <details id="details" class="sub">
     <summary>詳しく</summary>
     <pre id="detail-text"></pre>
   </details>
 
   <footer id="version"></footer>
+  </main>
 
   <script src="app.js"></script>
 </body>
