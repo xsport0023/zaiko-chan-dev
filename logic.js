@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-uilook-2'; // 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-uilook-3'; // 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -428,6 +428,16 @@
     { label: '−0.1 m', delta: -1 },
     { label: '＋0.1 m', delta: 1 },
     { label: '＋1 m', delta: 10 },
+  ];
+  // 入荷時の長さの段の増減のボタン（E-32 ── 2026-12-17 ユーザー「入荷時の長さを登録する画面では、±10mのボタンも設置してください。」）。
+  // 3 列 2 行に並べる: 上の行が減らす側、下の行が増やす側で、同じ列が同じ刻み（左から 10 m・1 m・0.1 m）
+  var INTAKE_STEPS = [
+    { label: '−10 m', delta: -100 },
+    { label: '−1 m', delta: -10 },
+    { label: '−0.1 m', delta: -1 },
+    { label: '＋10 m', delta: 100 },
+    { label: '＋1 m', delta: 10 },
+    { label: '＋0.1 m', delta: 1 },
   ];
   /** ボタンで変えた次の値（0〜入荷時長さの外へは進めない）。 */
   function stepValue(value, delta, max) {
@@ -888,7 +898,7 @@
     var ok = d && Array.isArray(d.widthChoices) && d.widthChoices.length > 0 && d.widthChoices.every(function (c) { return nonNegInt(c) && c >= 1; });
     return { choices: ok ? d.widthChoices.slice() : null, max: d && nonNegInt(d.maxWidthUnits) && d.maxWidthUnits >= 1 ? d.maxWidthUnits : null };
   }
-  /** 入荷登録の初めの画面の確かめ（「長さを合わせる →」を押せるか ── AC-RA-U-1・AC-RA-U-2）。maxWidth: 返事の生地幅の上限（無ければ null）。 */
+  /** 入荷登録の初めの画面の確かめ（「次へ（長さの登録）」を押せるか ── AC-RA-U-1・AC-RA-U-2）。maxWidth: 返事の生地幅の上限（無ければ null）。 */
   function intakeHeadProblems(form, maxWidth) {
     var out = [];
     if (!form) return ['入力がありません'];
@@ -981,7 +991,7 @@
   }
   /** 0 m で保存するときに確かめる文（C0 ③ 3-3）。0 m でなければ null。 */
   function zeroConfirmText(adjusted) {
-    return adjusted === 0 ? '0 m で保存すると削除待ちになり、一覧から外れます。この画面からは戻せません（戻すのは管理者 ── 履歴から）。0 m で保存しますか？' : null;
+    return adjusted === 0 ? '0mで保存すると使用済み扱いになり、一覧からロールが削除されます。よろしいですか？' : null; // 2026-12-17 ユーザーの指示（見た目の基準 第5版 E-25 ── AC-U-W-16 の文を置き換えた。受け口の上では削除待ちで、管理者は履歴から戻せる）
   }
   var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元',
     // 段 4（段 4 の補遺 §5.4・§8.4）
@@ -1569,7 +1579,7 @@
 
   return {
     promptsReread: promptsReread, rollDetailComplete: rollDetailComplete, rollIdentified: rollIdentified, shownValue: shownValue, cacheNoteText: cacheNoteText, listDataComplete: listDataComplete, fabricDataComplete: fabricDataComplete, patchFabricMemo: patchFabricMemo,
-    UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
+    UI_VERSION: UI_VERSION, WAIT_MS: WAIT_MS, REASON_MAX: REASON_MAX, CROCKFORD: CROCKFORD, OP_ID_PATTERN: OP_ID_PATTERN, STEPS: STEPS, INTAKE_STEPS: INTAKE_STEPS, TEXT: T, SAVE_FAILED_TEXT: SAVE_FAILED_TEXT,
     REAUTH: REAUTH, ACCOUNT: ACCOUNT, VERIFIER: VERIFIER, SAVE_FAILED: SAVE_FAILED, REGISTER_FAILED: REGISTER_FAILED, REGISTER_FAILED_TEXT: REGISTER_FAILED_TEXT,
     validRegisterResult: validRegisterResult, registerOutcome: registerOutcome, lengthOk: lengthOk,
     CORRECT_FAILED: CORRECT_FAILED, EDIT_FAILED: EDIT_FAILED, CORRECT_FAILED_TEXT: CORRECT_FAILED_TEXT, EDIT_FAILED_TEXT: EDIT_FAILED_TEXT, validCorrectResult: validCorrectResult, validEditResult: validEditResult,

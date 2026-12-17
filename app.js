@@ -1748,7 +1748,7 @@
       setText('intake-formula', L.intakeLengthText(it.std, len)); // ①（標準の無い生地は空）
       var steps = $('intake-steps');
       clear(steps);
-      L.STEPS.forEach(function (st) {
+      L.INTAKE_STEPS.forEach(function (st) { // ±10 m を含む 6 つ（E-32）
         var b = document.createElement('button');
         b.type = 'button';
         b.textContent = st.label;
