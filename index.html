@@ -192,6 +192,7 @@
       <button type="button" id="intake-back" class="back" hidden>‹ 生地</button>
       <button type="button" id="admin-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="master-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="dw-back" class="back" hidden>‹ 一覧</button>
     </div>
     <strong id="topbar-title">在庫ちゃん</strong>
     <span id="env-label" class="tag env" hidden></span>
@@ -220,7 +221,7 @@
 
   <section id="view-list" hidden>
     <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
-    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button></div>
+    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button></div>
     <div>
       <p class="eyebrow">FABRIC INVENTORY</p>
       <h1 id="list-heading">生地を探す</h1>
@@ -352,6 +353,19 @@
       <button type="button" id="info-open">付帯情報を直す</button>
       <p id="roll-edit-wait" class="muted" hidden></p>
     </div>
+    <!-- 管理者の欄（段 4 の補遺 第2部 §29 ── 通常のロールに廃棄・取消、廃棄・取消のロールに戻し） -->
+    <div id="retire-row" class="row" hidden>
+      <button type="button" id="retire-discard-open">丸ごと廃棄</button>
+      <button type="button" id="retire-cancel-open">誤登録の取消</button>
+      <button type="button" id="unretire-open">戻す</button>
+    </div>
+    <div id="retire-form" class="card" hidden>
+      <h3 id="retire-title"></h3>
+      <p><label for="retire-reason" id="retire-reason-label">理由</label><br><textarea id="retire-reason" rows="2" maxlength="500"></textarea></p>
+      <p id="retire-problem" class="msg" style="white-space:pre-line" hidden></p>
+      <div class="row"><button type="button" id="retire-cancel">やめる</button>
+      <button type="button" id="retire-send" class="primary"></button></div>
+    </div>
     <div id="corr-form" class="card" hidden>
       <p>新しい入荷時長さ:<br><span id="corr-len" class="val"></span></p>
       <div id="corr-steps" class="stepbar"></div>
@@ -414,6 +428,14 @@
       <div class="row"><button type="button" id="flag-cancel">やめる</button>
       <button type="button" id="flag-send" class="primary">確認済みにする</button></div>
     </div>
+  </section>
+
+  <section id="view-deletewait" hidden>
+    <h1>削除待ち</h1>
+    <p class="sub">0 m・丸ごと廃棄・誤登録の取消のロールです。行を押すとロール詳細を開きます。</p>
+    <div class="row"><button type="button" id="dw-reload">読み直す</button></div>
+    <p id="dw-note" class="muted" hidden></p>
+    <ul id="dw-list" class="rows"></ul>
   </section>
 
   <section id="view-master" hidden>

@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-uilook-3'; // 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s4c-1'; // 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -43,7 +43,10 @@
   var EDIT_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'DELETE_WAIT', 'VERSION_CONFLICT', 'BAD_DATE', 'TOO_LONG', 'OUT_OF_RANGE', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT']; // OUT_OF_RANGE は生地幅（計画 zc-2026-12-rollattrs ── 基準 AC-RA-U-6）
   // 復元・確認済みにするで「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_ ── 段 3 の補遺 §10.1・§10.2）。
   // ★ 確認済みにするの FORBIDDEN_ROLE は受け口が行を作らずに断る（§2.0 の 3b）が、送り直しても同じなので、失敗と決まった形で出す（文は「管理者だけができます」）
-  var RESTORE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'RETIRED', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'NOT_RESTORABLE', 'PREVIEW_STALE', 'RESTORE_DELETE_WAIT', 'RESTORE_CROSSES_OTHERS', 'RESTORE_TOO_MANY', 'RESTORE_TOO_OLD', 'EXCEEDS_INITIAL', 'NO_CHANGE', 'REASON_REQUIRED', 'TOO_LARGE', 'REASON_TOO_LONG', 'TOO_MANY_ROWS', 'STOPPED_NO_EFFECT'];
+  var RESTORE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'RETIRED', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'NOT_RESTORABLE', 'PREVIEW_STALE', 'RESTORE_DELETE_WAIT', 'RESTORE_CROSSES_OTHERS', 'RESTORE_CROSSES_RETIRE', 'RESTORE_TOO_MANY', 'RESTORE_TOO_OLD', 'EXCEEDS_INITIAL', 'NO_CHANGE', 'REASON_REQUIRED', 'TOO_LARGE', 'REASON_TOO_LONG', 'TOO_MANY_ROWS', 'STOPPED_NO_EFFECT'];
+  // ロールの丸ごとの廃棄・取消（retire）とその戻し（unretire）で「失敗と決まった」符号（受け口 06_ops.gs の ZC_FAILED_CODES_.retire_roll・unretire_roll と STOPPED_NO_EFFECT ── 段 4 の補遺 第2部 §25・§29）
+  var RETIRE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'RETIRED', 'DELETE_WAIT', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'REASON_REQUIRED', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var UNRETIRE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'NOT_RETIRED', 'NEEDS_STOCKTAKE', 'VERSION_CONFLICT', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
   var RESOLVE_FAILED = ['FORBIDDEN_ROLE', 'NOT_FOUND', 'DATA_CONFLICT', 'NO_CHANGE', 'TOO_LARGE', 'NOTE_TOO_LONG', 'STOPPED_NO_EFFECT'];
   // ★ STOPPED_NO_EFFECT は、持ち主が「途中で止まり、何もしなかった」と片づけた操作（受け口 06_ops.gs の resultOf_ ── 種類を問わず返す）。保存・入荷登録と同じく失敗と決まった
   // ★ FORBIDDEN_ROLE（保存の業務の確かめ ── 08_w1.gs）と STOPPED_NO_EFFECT（持ち主が「途中で止まり、何もしなかった」と片づけた操作の再送 ── README）は、基準の AC-U-W-6 の列に無いが、受け口が failed の行の結果として返すので同じ扱いにした
@@ -89,6 +92,11 @@
     resolveUnknown: '確認済みにできたかどうか分かりません。「結果を確かめる」を押してください',
     asideNotReceivedNoBody: '届いていませんでした。改めて操作してください', // 端末・退避から戻した復元・確認済みにする（本文を持たない ── §14 の 7 の補い）
     restoreUnavailable: 'いまは戻す操作を使えません',
+    retired: '丸ごと廃棄しました',
+    retiredCancel: '登録を取り消しました', // 結果の lifecycle が cancelled のとき（app.js が替える）
+    retireUnknown: '廃棄・取消ができたかどうか分かりません。「結果を確かめる」を押してください',
+    unretired: '戻しました',
+    unretireUnknown: '廃棄・取消の戻しができたかどうか分かりません。「結果を確かめる」を押してください',
   };
   // 復元の失敗と決まった理由（段 3 の補遺 §10.1。次の動き ── 理由の欄へ戻る・プレビューを読み直す・履歴を読み直す ── は app.js が符号で決める）
   var RESTORE_FAILED_TEXT = {
@@ -102,6 +110,7 @@
     PREVIEW_STALE: '確かめたあとに中身が変わりました。もう一度確かめてください',
     RESTORE_DELETE_WAIT: '0 m のロールを戻すのは管理者です',
     RESTORE_CROSSES_OTHERS: 'ほかの人の変更をまたぐので、管理者に頼んでください',
+    RESTORE_CROSSES_RETIRE: '廃棄・取消・戻しをまたぐので、戻せません', // 段 4 の補遺 第2部 §27（★ 文は案 ── 対応表）
     RESTORE_TOO_MANY: '戻せる範囲を過ぎています',
     RESTORE_TOO_OLD: '戻せる範囲を過ぎています',
     EXCEEDS_INITIAL: '戻す先が今の入荷時長さを超えます。先に入荷時長さを直してください',
@@ -125,7 +134,7 @@
   var NOT_RESTORABLE_TEXT = {
     forbiddenRole: '戻せない役割です', checking: '確かめ中の操作があります', held: '確かめの要る操作があります', pending: 'このロールは確かめ中です',
     retired: '廃棄・取消のロールです', needsStocktake: '棚卸しが要るロールです', dataConflict: 'データに食い違いがあります', notRemaining: '残量の変更ではありません',
-    deleteWait: '0 m のロールを戻すのは管理者です', crossesOthers: 'ほかの人の変更をまたぎます', tooMany: '戻せる範囲を過ぎています', tooOld: '戻せる範囲を過ぎています',
+    deleteWait: '0 m のロールを戻すのは管理者です', crossesOthers: 'ほかの人の変更をまたぎます', crossesRetire: '廃棄・取消・戻しをまたぎます', tooMany: '戻せる範囲を過ぎています', tooOld: '戻せる範囲を過ぎています',
     exceedsInitial: '今の入荷時長さを超えます', noChange: '今と同じ残量です', tooManyRows: '変更が多すぎます', notFound: 'ロールが見つかりません',
   };
   // 入荷時長さの訂正・付帯情報の編集の失敗と決まった理由（C0 ③ 3-1。理由を出し、入力をそのロールに残す）
@@ -154,6 +163,29 @@
     NO_CHANGE: '値が変わっていません',
     TOO_LARGE: '記録が大きすぎて直せません（備考を短くするか、管理者に連絡してください）',
     STOPPED_NO_EFFECT: '途中で止まり、何も変えていません。やり直せます',
+  };
+  // 廃棄・取消とその戻しの失敗と決まった理由（段 4 の補遺 第2部 §29 の表。FORBIDDEN_ROLE・NOT_FOUND・DATA_CONFLICT・VERSION_CONFLICT は編集の文 ── ★ ほかの文は案）
+  var RETIRE_FAILED_TEXT = {
+    FORBIDDEN_ROLE: EDIT_FAILED_TEXT.FORBIDDEN_ROLE,
+    NOT_FOUND: EDIT_FAILED_TEXT.NOT_FOUND,
+    DATA_CONFLICT: EDIT_FAILED_TEXT.DATA_CONFLICT,
+    RETIRED: 'このロールはすでに廃棄・取消されています',
+    DELETE_WAIT: '0 m の削除待ちのロールは、廃棄できません（戻すのは復元）',
+    NEEDS_STOCKTAKE: '棚卸しが要るため、廃棄・取消できません',
+    VERSION_CONFLICT: EDIT_FAILED_TEXT.VERSION_CONFLICT,
+    REASON_REQUIRED: '理由を入れてください',
+    TOO_LARGE: '理由が長すぎます。短くしてください', // 編集の文（備考を短くする案内）は使わない
+    STOPPED_NO_EFFECT: EDIT_FAILED_TEXT.STOPPED_NO_EFFECT,
+  };
+  var UNRETIRE_FAILED_TEXT = {
+    FORBIDDEN_ROLE: EDIT_FAILED_TEXT.FORBIDDEN_ROLE,
+    NOT_FOUND: EDIT_FAILED_TEXT.NOT_FOUND,
+    DATA_CONFLICT: EDIT_FAILED_TEXT.DATA_CONFLICT,
+    NOT_RETIRED: 'このロールは廃棄・取消されていません',
+    NEEDS_STOCKTAKE: '棚卸しが要るため、戻せません',
+    VERSION_CONFLICT: EDIT_FAILED_TEXT.VERSION_CONFLICT,
+    TOO_LARGE: '理由が長すぎます。短くしてください',
+    STOPPED_NO_EFFECT: EDIT_FAILED_TEXT.STOPPED_NO_EFFECT,
   };
   // 入荷登録の失敗と決まった理由（AC-U-I-7 ── 補遺 §2.1。理由を出し、入力を残す）
   var REGISTER_FAILED_TEXT = {
@@ -257,6 +289,37 @@
     if (typeof e.targetHistoryId === 'string' && r.restoredFromHistoryId !== e.targetHistoryId) return false;
     return true;
   }
+  // 廃棄・取消の mode と、結果の状態（lifecycle）の組（段 4 の補遺 第2部 §25.1）
+  var RETIRE_MODES = { discard: 'discarded', cancel: 'cancelled' };
+  /**
+   * 廃棄・取消の結果の形（受け口 19_retire.gs: { code: 'OK', rollId, version, historyId, lifecycle, deleteWaitSince } ── キーの組も同じ）。
+   * expect: 送った操作の { rollId, version: 送ったときの更新番号, mode }（分からない欄は null ── 端末・前の本人から戻した操作で残していない形）。
+   * ロールが送ったロール・lifecycle が送った mode の組・version が送った更新番号＋1 のときだけ成功の形（§25.1 の最後の行）
+   */
+  function validRetireResult(r, expect) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || r.code !== 'OK') return false;
+    var k = Object.keys(r);
+    if (k.length !== 6 || ['code', 'rollId', 'version', 'historyId', 'lifecycle', 'deleteWaitSince'].some(function (x) { return !own(r, x); })) return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !nonNegInt(r.version) || r.version < 1 || typeof r.historyId !== 'string' || r.historyId === '') return false;
+    if (r.lifecycle !== 'discarded' && r.lifecycle !== 'cancelled') return false;
+    if (typeof r.deleteWaitSince !== 'string' || r.deleteWaitSince === '') return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.rollId === 'string' && r.rollId !== e.rollId) return false;
+    if (typeof e.mode === 'string' && r.lifecycle !== (own(RETIRE_MODES, e.mode) ? RETIRE_MODES[e.mode] : '')) return false;
+    if (typeof e.version === 'number' && r.version !== e.version + 1) return false;
+    return true;
+  }
+  /** 戻しの結果の形（{ code: 'OK', rollId, version, historyId } ── キーの組も同じ）。expect: { rollId, version } */
+  function validUnretireResult(r, expect) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || r.code !== 'OK') return false;
+    var k = Object.keys(r);
+    if (k.length !== 4 || ['code', 'rollId', 'version', 'historyId'].some(function (x) { return !own(r, x); })) return false;
+    if (typeof r.rollId !== 'string' || r.rollId === '' || !nonNegInt(r.version) || r.version < 1 || typeof r.historyId !== 'string' || r.historyId === '') return false;
+    var e = expect && typeof expect === 'object' ? expect : {};
+    if (typeof e.rollId === 'string' && r.rollId !== e.rollId) return false;
+    if (typeof e.version === 'number' && r.version !== e.version + 1) return false;
+    return true;
+  }
   /** 確認済みにするの結果の形（{ code: 'OK', flagId }）。expect: { flagId }（分からなければ null） */
   function validResolveResult(r, expect) {
     if (!r || typeof r !== 'object' || r.code !== 'OK' || typeof r.flagId !== 'string' || r.flagId === '') return false;
@@ -338,6 +401,9 @@
     edit: { valid: validEditResult, failed: EDIT_FAILED, failedText: EDIT_FAILED_TEXT, ok: T.infoEdited, unknown: T.editUnknown, failedDefault: '直せませんでした', noun: '付帯情報の編集' },
     restore: { valid: validRestoreResult, failed: RESTORE_FAILED, failedText: RESTORE_FAILED_TEXT, ok: T.restored, unknown: T.restoreUnknown, failedDefault: '戻せませんでした', noun: '復元' },
     resolve: { valid: validResolveResult, failed: RESOLVE_FAILED, failedText: RESOLVE_FAILED_TEXT, ok: T.resolved, unknown: T.resolveUnknown, failedDefault: '確認済みにできませんでした', noun: '印の確認' },
+    // 段 4 の補遺 第2部 §29: ロールの丸ごとの廃棄・誤登録の取消（retire ── 受け口 retireRoll）とその戻し（unretire ── unretireRoll）
+    retire: { valid: validRetireResult, failed: RETIRE_FAILED, failedText: RETIRE_FAILED_TEXT, ok: T.retired, unknown: T.retireUnknown, failedDefault: '廃棄・取消できませんでした', noun: '廃棄・取消' },
+    unretire: { valid: validUnretireResult, failed: UNRETIRE_FAILED, failedText: UNRETIRE_FAILED_TEXT, ok: T.unretired, unknown: T.unretireUnknown, failedDefault: '戻せませんでした', noun: '廃棄・取消の戻し' },
   };
   // 種類を渡さない呼び方（undefined）は残量の保存（開発用の道具の 2 か所 ── 保存だけを送る）。端末・前の本人から戻す操作は、4 つの種類のほかを落としてから渡す（app.js の storeValid・takeAside）
   // 種類を明示したのに知らない（4 つのどれでもない）ときは保存に倒さない: 成功の形も失敗の符号も持たず、答えは「結果が分からない」（C0 3-2）
@@ -991,12 +1057,14 @@
   }
   /** 0 m で保存するときに確かめる文（C0 ③ 3-3）。0 m でなければ null。 */
   function zeroConfirmText(adjusted) {
-    return adjusted === 0 ? '0mで保存すると使用済み扱いになり、一覧からロールが削除されます。よろしいですか？' : null; // 2026-12-17 ユーザーの指示（見た目の基準 第5版 E-25 ── AC-U-W-16 の文を置き換えた。受け口の上では削除待ちで、管理者は履歴から戻せる）
+    return adjusted === 0 ? '0 m で保存すると使用済み（削除待ち）になり、一覧から外れます。30 日後に削除されます。よろしいですか？' : null; // 段 4 の補遺 第2部 §29（C0 4 C ── 働きに合わせる。基準 AC-U-DW-6 で見た目の基準 E-25 を直した）。前は 2026-12-17 ユーザーの指示の文
   }
   var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元',
     // 段 4（段 4 の補遺 §5.4・§8.4）
     fabric_register: '生地の登録', fabric_edit: '生地の変更', fabric_retire: '生地の廃止', fabric_unretire: '廃止の取り消し',
-    photo_add: '写真の登録', photo_replace: '写真の差し替え', photo_delete: '写真の削除', photo_restore: '写真の戻し', photo_purge: '写真の消去' };
+    photo_add: '写真の登録', photo_replace: '写真の差し替え', photo_delete: '写真の削除', photo_restore: '写真の戻し', photo_purge: '写真の消去',
+    // 段 4 の補遺 第2部（基準 AC-U-DW-9 ── ★ 名前は案）
+    retire_discard: '丸ごと廃棄', retire_cancel: '誤登録の取消', unretire: '廃棄・取消の戻し' };
   var FABRIC_COLS = ['maker_item_no', 'fabric_name', 'color', 'default_supplier', 'standard_length_units', 'note']; // 生地の変更の changedFields の列（受け口 17_fabric.gs）
   var FABRIC_COL_LABEL = { maker_item_no: '品番', fabric_name: '生地名', color: 'カラー', default_supplier: '仕入先', standard_length_units: '標準の長さ', note: '備考' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
@@ -1114,7 +1182,7 @@
   function restoreFollowUp(code) {
     if (code === 'REASON_REQUIRED' || code === 'REASON_TOO_LONG') return 'reason';
     if (code === 'PREVIEW_STALE' || code === 'STALE_OPERATION') return 'preview';
-    if (code === 'RESTORE_TOO_MANY' || code === 'RESTORE_TOO_OLD' || code === 'NO_CHANGE') return 'history';
+    if (code === 'RESTORE_TOO_MANY' || code === 'RESTORE_TOO_OLD' || code === 'NO_CHANGE' || code === 'RESTORE_CROSSES_RETIRE') return 'history'; // 廃棄・取消・戻しをまたぐ: 履歴を読み直す（行の印に理由が出る ── 段 4 の補遺 第2部 §27）
     if (code === 'RETIRED' || code === 'NEEDS_STOCKTAKE' || code === 'NOT_RESTORABLE' || code === 'NOT_FOUND' || code === 'VERSION_CONFLICT' || code === 'TOO_MANY_ROWS' || code === 'BAD_REQUEST') return 'roll';
     return 'none';
   }
@@ -1156,6 +1224,60 @@
   function restoreReasonOk(reason, required) {
     if (!reasonOk(reason)) return false;
     return !required || String(reason).trim() !== '';
+  }
+  // ---- 段 4 の補遺 第2部: ロールの丸ごとの廃棄・誤登録の取消・その戻し（§29）と削除待ちの一覧（§26）----
+  // 欄の 3 つの形（mode: discard・cancel は廃棄・取消、unretire は戻し）。文は ★ 案（対応表に書く）
+  var RETIRE_FORM = {
+    discard: { title: '丸ごと廃棄', send: '廃棄する', required: true, confirm: 'このロールを丸ごと廃棄します。一覧と総延長から外れ、30 日後に削除されます。よろしいですか？' },
+    cancel: { title: '誤登録の取消', send: '取り消す', required: true, confirm: 'このロールの登録を取り消します。一覧と総延長から外れ、30 日後に削除されます。よろしいですか？' },
+    unretire: { title: '廃棄・取消の戻し', send: '戻す', required: false, confirm: 'このロールを通常に戻します。よろしいですか？' },
+  };
+  function retireForm(mode) { return own(RETIRE_FORM, mode) ? RETIRE_FORM[mode] : null; }
+  /** 理由の欄の見出し（廃棄・取消は必須、戻しは任意 ── 基準 AC-U-DW-2） */
+  function retireReasonLabel(mode) { var f = retireForm(mode); return f && f.required ? '理由（必須・500 字まで）' : '理由（任意・500 字まで）'; }
+  /** 理由が送れるか（廃棄・取消は空白だけでない・どれも 500 字まで ── 受け口 12_entry.gs の parseRetireRequest_ と 19_retire.gs の 7） */
+  function retireReasonOk(mode, reason) { var f = retireForm(mode); return !!f && restoreReasonOk(reason, f.required); }
+  /** 送る本文（受け口 parseRetireRequest_ の許すキーだけ）。戻しは理由が空なら理由のキーを付けない（§29.1 の送り直し ── 理由のキーが無い本文も送り直せる） */
+  function retirePayload(operationId, roll, mode, reason) {
+    if (mode === 'unretire') {
+      var u = { kind: 'unretireRoll', operationId: operationId, rollId: roll.rollId, version: roll.version };
+      if (typeof reason === 'string' && reason !== '') u.reason = reason;
+      return u;
+    }
+    return { kind: 'retireRoll', operationId: operationId, rollId: roll.rollId, version: roll.version, mode: mode, reason: reason };
+  }
+  /** 廃棄・取消の札の語（状態 lifecycle ── 知らない値は空） */
+  function retireLabel(lifecycle) { return lifecycle === 'discarded' ? '廃棄' : lifecycle === 'cancelled' ? '取消' : ''; }
+  /** ロールの状態の語（廃棄・取消のロールは札の語 ── 基準 AC-U-DW-2。ほかは今の rollStatusText） */
+  function rollStateText(roll) {
+    if (roll && roll.status === 'retired' && retireLabel(roll.lifecycle) !== '') return retireLabel(roll.lifecycle);
+    return rollStatusText(roll ? roll.status : undefined);
+  }
+  /** 日時の文（YYYY-MM-DDTHH:MM… を「M/D HH:MM」。読めなければ元の文） */
+  function whenText(at) { var t = hmText(at); return t !== '' ? t : (typeof at === 'string' ? at : ''); }
+  /** 今の 3 つの操作が DELETE_WAIT で断られ、読んだロールが廃棄・取消のときの文（基準 AC-U-DW-5 ── 語尾は今の文に合わせる） */
+  function retiredBlockText(kind) { return kind === 'save' ? 'このロールは廃棄・取消のため、変えられません' : 'このロールは廃棄・取消のため、直せません'; }
+  // 削除待ちの一覧の行の札（§26）
+  var DW_TAG = { delete_wait: '0 m', discarded: '廃棄', cancelled: '取消', needs_review: '要確認' };
+  /** 削除待ちの一覧の返事（§26）が画面に出せる形か。要確認の行は 3 つの欄だけ、ほかは生地名か確認中の印・開始・日数を持つ */
+  function deleteWaitDataValid(d) {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.rolls)) return false;
+    return d.rolls.every(function (x) {
+      // 生地名・ロール番号は持ち主が数字だけを手で入れたセルなら数で返る（rollDetailComplete と同じ）── 1 行のために一覧全体を止めない（基準 AC-DW-4）
+      if (!x || typeof x !== 'object' || typeof x.rollId !== 'string' || x.rollId === '' || !(typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel)) || !own(DW_TAG, x.status)) return false;
+      if (x.status === 'needs_review') return true;
+      return typeof x.fabricId === 'string' && x.fabricId !== '' && (x.fabricChecking === true || typeof x.fabricName === 'string' || finiteNumber(x.fabricName)) &&
+        typeof x.deleteWaitSince === 'string' && x.deleteWaitSince !== '' && nonNegInt(x.purgeDueDays);
+    });
+  }
+  /**
+   * 削除待ちの一覧の 1 行（基準 AC-U-DW-1）。返す: { name, label, tag, days }。
+   * 要確認の行は「要確認」とだけ出す（生地名・日数を補わない）。生地が確認中の行は「確認中の生地」（名前を補わない・日数は出す）
+   */
+  function deleteWaitLine(x) {
+    var label = x && (typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel)) ? String(x.rollLabel) : '';
+    if (!x || x.status === 'needs_review') return { name: '', label: label, tag: DW_TAG.needs_review, days: '' };
+    return { name: x.fabricChecking === true ? FABRIC_CHECKING_NAME : String(x.fabricName), label: label, tag: DW_TAG[x.status], days: '削除の予定まで ' + String(x.purgeDueDays) + ' 日（予定）' };
   }
   /** 印の一覧の返事（§8.2）が画面に出せる形か */
   function flagsDataValid(d) { return !!d && Array.isArray(d.flags) && typeof d.more === 'boolean'; }
@@ -1609,5 +1731,9 @@
     // 画面の見た目の仕上げ（U3）
     unitsNumber: unitsNumber, fabricRowParts: fabricRowParts, fabricHeadSub: fabricHeadSub, fabricMatches: fabricMatches, ticksOf: ticksOf, TICK_DROP_RATIO: TICK_DROP_RATIO,
     intakeLeaveText: intakeLeaveText, historyParts: historyParts,
+    // 段 4 の補遺 第2部（廃棄・取消・戻しと削除待ちの一覧）
+    RETIRE_FAILED: RETIRE_FAILED, UNRETIRE_FAILED: UNRETIRE_FAILED, RETIRE_FAILED_TEXT: RETIRE_FAILED_TEXT, UNRETIRE_FAILED_TEXT: UNRETIRE_FAILED_TEXT, RETIRE_MODES: RETIRE_MODES,
+    validRetireResult: validRetireResult, validUnretireResult: validUnretireResult, retireForm: retireForm, retireReasonLabel: retireReasonLabel, retireReasonOk: retireReasonOk,
+    retirePayload: retirePayload, retireLabel: retireLabel, rollStateText: rollStateText, whenText: whenText, retiredBlockText: retiredBlockText, deleteWaitDataValid: deleteWaitDataValid, deleteWaitLine: deleteWaitLine,
   };
 });
