@@ -82,6 +82,7 @@
     fabric: null, fabricEpoch: undefined, // 生地詳細に出している生地と、それと組の世代（新しく読めたときだけ数。入荷登録の操作 ID に使う）
     intake: null, // 入荷登録の入力 { fabricId, fabricName, fabricCode, std, active, step: 'head' | 0.. | 'confirm', form: { count, lengths, receivedDate, supplier, projectNo, note, ownerKind, ownerName, widthUnits, faceSide }, ws（生地幅の設定 { choices, max }）, touched }
     drafts: {}, // ロールごとの入力の下書き { adjusted, chosen, reason, base }
+    scrollKeep: {}, scrollMoving: null, scrollAt: null, scrollGen: 0, scrollHold: null, scrollSnap: null, // 画面ごとの離れたときの送り位置 { key, y }（戻ったときに使う ── U5 の答え）と、移ったばかりの画面
     rollEdits: {}, // ロールごとの 2 つの操作の入力 { mode: 'initial'|'info'|null, initial, info: { receivedDate, supplier, projectNo, note, owner, widthUnits, faceSide }, infoBase（開いた時点の値）, ownerKind（'self'|'other'|null ── 所有者を選んだか）・ownerName, reasons: { initial, info }, keeps: { initial, info }（残す印 ── 3-1） }（C0 ④ 4-3・4-4。サインインし直しでは保ち、本人を替えたら消す）
     // 結果の分からない保存・入荷登録・入荷時長さの訂正・付帯情報の編集: { kind: 'save'|'register'|'correct'|'edit', sub, operationId, payload, rollId, fabricId, label, phase: 'sending'|'unknown'|'resendable', sends, seq, inflight }
     pending: null,
@@ -133,6 +134,7 @@
   function resultBad(kind, s) { resultAs(kind, s); markBad(); } // 失敗の文（E-52）
   function markOk() { $('result').className = 'msg ok'; } // 成功の知らせ（E-50）
   function markBad() { if ($('result').textContent) $('result').className = 'msg bad'; } // 失敗の知らせ（E-52）
+  function markWait() { if ($('result').textContent) $('result').className = 'msg wait'; } // 送った保存の結果を待つ知らせ（E-51）。結果の文を出すと result が印を外す
   // 操作の結果の色（E-50・E-52 ── tg-uilook-build 第1巡 B1-6）: 成功は teal、失敗と決まった・操作の食い違いは danger、結果が分からない・確かめられないは gray（E-53）
   // p: その結果の保存。受け付けられずに終わった（次の操作が無い）は、保存を手放したとき（結果を待つ帯が残らない）だけ失敗（B2-2）。
   // 送り直しの返事で最初の送りの結果がまだ決まらない（帯が残る）・確かめ中の説明（E-53）・送り直せる・サインインし直す・結果が分からないは gray
@@ -317,6 +319,7 @@
     var rereading = !!rr && rr.t === target && rr.nav === n - 1; // 決めた直後に送った読み取りだけ（送らずに終わったときの印を、あとの読み取りに持ち越さない）
     state.rereadTarget = null;
     state.rereadNav = rereading ? n : null;
+    snapLeave(); // 離れる画面の位置は「読んでいます…」を出す前に測る（出したあと同じ流れで前に読んだ中身へ移ると、その高さが混じる）
     msg(rereading ? '読み直しています…' : '読んでいます…', 'read');
     if (memo && memo.entry && target !== shownTarget()) { memo.show(memo.entry.data, memo.entry.at, memo.entry.serial); setCacheMark({ target: target, at: memo.entry.at, failed: false }); }
     renderAll();
@@ -329,6 +332,7 @@
         return false;
       }
       state.navLoading = false; state.navTarget = null; // いちばん新しい読み取りの返事が来た
+      if (state.scrollHold) afterRender(settleHold); // 読めなかったとき・返事の形が合わないときも、文と印を描いたあとで戻した位置を当て直し、そこから保つ間を数える（U5F3-1）
       var histAfter = !!state.histAfterNav && state.histAfterNav.n === n; // この読み取りのあとに履歴を先頭から読む約束（rereadRollAndHistory ── R3-1）。いちばん新しい読み取りの返事で外す（成功・失敗とも）
       state.histAfterNav = null;
       if (!fresh(r)) { renderAll(); return false; } // 区切りのあと（区切りで nav も進めるので、ここへは来ない ── 念のため）
@@ -375,14 +379,108 @@
   // ---- 画面の切り替え ----
   var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master'];
   var ATTR_RADIOS = ['in-owner-self', 'in-owner-other', 'in-face-in', 'in-face-out', 'info-owner-self', 'info-owner-other', 'info-face-in', 'info-face-out']; // ロールの属性の選び（基準 AC-RA-U-1・AC-RA-U-5）
+  // 画面を移ったときの送り位置（U5 の iPhone の答え「進むとき上から・戻るとき元の位置」── 計画の前提 5 の例外）:
+  // 画面の深さ（一覧 0 → 生地詳細・確認の一覧・生地マスタ 1 → ロール詳細・入荷登録 2）。深い画面へ・同じ深さの別の画面へ移ったら上から出す。
+  // 浅い画面へ戻ったら、その画面を離れたときの位置へ戻す（同じ一覧・同じ生地のときだけ。違う生地なら上から）。同じ画面の描き直しでは動かさない。
+  // サインインし直しは画面の移りに数えない: サインインの画面へは動かさず、サインインのあとに戻った画面は、離れたときと同じ中身なら元の位置へ戻す
+  var VIEW_DEPTH = { list: 0, fabric: 1, admin: 1, master: 1, roll: 2, intake: 2 };
+  function scrollKeyOf(view) {
+    if (view === 'list' || view === 'admin' || view === 'master') return view;
+    if (view === 'fabric') return state.fabricId ? 'fabric:' + state.fabricId : null;
+    if (view === 'roll') return state.rollId ? 'roll:' + state.rollId : null;
+    return null;
+  }
+  function pageScrollY() { return typeof window.scrollY === 'number' ? window.scrollY : 0; }
+  // 送れる下限（ページの高さ − 窓の高さ）。測れないとき（試験の偽の画面）は null
+  function pageBottomY() {
+    var d = document.documentElement;
+    if (!d || typeof d.scrollHeight !== 'number' || typeof window.innerHeight !== 'number') return null;
+    return Math.max(0, d.scrollHeight - window.innerHeight);
+  }
+  function scrollPageTo(y) { if (typeof window.scrollTo === 'function') window.scrollTo(0, y); }
+  // 描き終えてから動かす（一覧の絞り込み・写真の欄など、showView のあとに同じ流れで描く分を待つ）
+  function afterRender(f) { Promise.resolve().then(f); }
+  var SCROLL_RETRY_MS = [150, 400, 900, 1800]; // 当て直すまでに待つ時間（1 回ごと。前の当て直しのあとから数える ── 始めから約 0.15・0.55・1.45・3.25 秒）
+  var SCROLL_HOLD_MS = 3300; // 戻した位置を保つ間（これを過ぎたら当て直さない）
+  // 位置は、ページの上端からではなく、その画面（view-…）の上端からの距離で覚える: 戻った直後は、前に読んだ中身の上に
+  // 「読んでいます…」「前に読んだ内容です…」が出ていて、読めた中身に替わるとそれが消える（tg-uilook-u5fix 第2巡 U5F2-1）
+  function viewTopOf(name) {
+    var e = VIEWS.indexOf(name) >= 0 ? $('view-' + name) : null;
+    if (!e || e.hidden || typeof e.getBoundingClientRect !== 'function') return 0;
+    return e.getBoundingClientRect().top + pageScrollY();
+  }
+  // 戻した位置を当てる（hold は moveScroll が作る）。その移りのあと別の画面・別の中身へ移っておらず、保つ間の内で、
+  // 利用者が送り位置を動かしていない間だけ当てる。下限に止まったら（まだ描き終えていない分）true を返す
+  function applyHold(h) {
+    if (!h || h !== state.scrollHold || h.gen !== state.scrollGen || state.view !== h.name || scrollKeyOf(h.name) !== h.key || (!h.waitFresh && Date.now() > h.until)) return false;
+    var now = pageScrollY(), bottom = pageBottomY();
+    var shrunk = bottom !== null && now < h.set && now >= bottom - 1; // ページが縮んで、ブラウザが下限まで引き戻した（利用者の操作ではない）
+    if (h.set !== null && Math.abs(now - h.set) > 1 && !shrunk) { state.scrollHold = null; return false; } // 利用者が動かした
+    var t = Math.max(0, viewTopOf(h.name) + h.rel);
+    if (Math.abs(pageScrollY() - t) > 1) scrollPageTo(t);
+    h.set = pageScrollY();
+    return h.set < t - 1;
+  }
+  // 読み取りを始めるとき（文を出す前）の、出している画面の位置。同じ流れの中で画面が替われば moveScroll が使い、流れが終われば捨てる
+  function snapLeave() {
+    var at = state.scrollAt;
+    if (!at || !at.key || state.view !== at.view) return;
+    var snap = { view: at.view, key: at.key, rel: pageScrollY() - viewTopOf(at.view) };
+    state.scrollSnap = snap;
+    afterRender(function () { if (state.scrollSnap === snap) state.scrollSnap = null; });
+  }
+  // 当て直しの連鎖。新しい連鎖を始めたら（h.chain が進んだら）前の連鎖は止まる
+  function holdScroll(h, i, c) {
+    if (c === undefined) { h.chain = (h.chain || 0) + 1; c = h.chain; }
+    if (c !== h.chain) return;
+    if (i >= SCROLL_RETRY_MS.length) { h.retrying = false; return; }
+    h.retrying = true;
+    setTimeout(function () { if (c !== h.chain) return; if (applyHold(h)) holdScroll(h, i + 1, c); else h.retrying = false; }, SCROLL_RETRY_MS[i]);
+  }
+  // 描き直したあと（同じ画面・同じ中身）、戻した位置を当て直す。前に読んだ中身を出して待っていた読み取りが終わったら
+  // （読めた・読めなかった・返事の形が合わない ── どれでも）、そこから保つ間を数える（tg-uilook-u5fix 第3巡 U5F3-1）
+  function settleHold() {
+    var h = state.scrollHold;
+    if (!h) return;
+    var settled = h.waitFresh && !state.navLoading;
+    if (settled) { h.waitFresh = false; h.until = Date.now() + SCROLL_HOLD_MS; }
+    if (applyHold(h) && (settled || !h.retrying)) holdScroll(h, 0); // 読み取りが終わった時点からは、連鎖を始め直す（前の連鎖の残りで短くしない）
+  }
+  // 出している画面が替わった（種類か中身 ── 別の生地・別のロール）: at は前に出していた画面と中身、key は今の中身
+  function moveScroll(at, name, key, leftY) {
+    state.scrollGen += 1; // 前の移りの当て直しを止める
+    state.scrollHold = null;
+    var snap = state.scrollSnap;
+    state.scrollSnap = null;
+    if (at && at.key) state.scrollKeep[at.view] = { key: at.key, rel: snap && snap.view === at.view && snap.key === at.key ? snap.rel : leftY - viewTopOf(at.view) }; // 離れる画面の位置は、出していた中身の名で、画面の上端からの距離で覚える（この時点では離れる画面がまだ出ている。読み取りを始めた同じ流れの中なら、文を出す前に測った値）
+    if (name === 'signin') return; // サインインの画面へは動かさない（戻ったときに元の位置へ戻す）
+    var has = function (v) { return Object.prototype.hasOwnProperty.call(VIEW_DEPTH, v); };
+    var back = !!at && (at.view === 'signin' || (has(at.view) && has(name) && VIEW_DEPTH[name] < VIEW_DEPTH[at.view]));
+    var kept = state.scrollKeep[name];
+    var rel = back && kept && key && kept.key === key ? kept.rel : null;
+    var gen = state.scrollGen;
+    state.scrollMoving = name; // 移ったばかり: 同じ流れの描き直しで、欄を開いたときの送り（renderMasterForm）をしない
+    afterRender(function () {
+      if (state.scrollMoving === name) state.scrollMoving = null;
+      if (gen !== state.scrollGen || state.view !== name) return;
+      if (rel === null) { scrollPageTo(0); return; }
+      var h = { gen: gen, name: name, key: key, rel: rel, set: null, until: Date.now() + SCROLL_HOLD_MS, waitFresh: !!state.navLoading }; // 前に読んだ中身を出して新しい中身を待っている間は、時計で切らない
+      state.scrollHold = h;
+      if (applyHold(h) && !h.retrying) holdScroll(h, 0);
+    });
+  }
   function showView(name) {
-    var prevView = state.view; // 同じ画面の描き直し（印を立てたときの一覧の描き直しなど）では、画面を離れたときの片付けをしない（S4BUI2-R3-2）
+    var prevView = state.view;
+    var at = state.scrollAt, nowKey = scrollKeyOf(name); // 前に出していた画面と中身（生地・ロールの ID は、ここへ来る前に行き先へ替わっている） // 同じ画面の描き直し（印を立てたときの一覧の描き直しなど）では、画面を離れたときの片付けをしない（S4BUI2-R3-2）
     // 履歴を押した画面（ロール詳細・生地詳細）から別の種類の画面へ移った: 待っている履歴の返事も、出している履歴（読めなかった文を含む）も使わない
     // （AC-U-H-1 ── Codex tg-s2c2-ui2 第1巡 UI2-R1-1）。同じ種類の画面の描き直しでは保つ（別のロール・別の生地へ移ったときは、描くところで消す）
     var hk = state.hist.target || state.histShown;
     if (hk && hk.slice(0, hk.indexOf(':')) !== name) clearHistory();
     if (name !== 'roll' && name !== 'signin') { dropUnsentRollEdits(null); dropRestore(); } // 復元の入力も閉じる（結果を待つ間は持つ） // 別の種類の画面へ移った: 送っていない訂正・編集の入力を捨てる（サインインの画面は区切りなので保つ ── C3UI-R2-2）
     state.view = name;
+    if (!at || at.view !== name || at.key !== nowKey) moveScroll(at, name, nowKey, pageScrollY()); // 同じ画面・同じ中身の描き直し（前に読んだ中身 → 読めた中身 など）では動かさない
+    else if (state.scrollHold) afterRender(settleHold); // 同じ画面・同じ中身の描き直し（前に読んだ中身 → 読めた中身）: 戻した位置を保つ間だけ当て直す
+    state.scrollAt = { view: name, key: nowKey };
     setCacheMark(null); // 画面を出し直した: 前に読んだ中身を出すときは、出したあとで印を付け直す
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
     if (name !== 'fabric' && prevView !== name) state.photo = freshPhoto(); // 生地詳細を離れた: 写真の操作の途中（縮めている途中・残した写真を含む）を捨てる
@@ -524,6 +622,7 @@
     show('to-admin', false);
     state.fabricId = null; state.rollId = null; state.roll = null; state.rollEpoch = undefined;
     state.drafts = {};
+    state.scrollKeep = {}; state.scrollAt = null; state.scrollHold = null; state.scrollGen += 1; // 前の本人の送り位置を使わない（出していた画面も忘れる ── 次の移りで前の本人の位置を覚え直さない）・当て直しを止める
     state.rollEdits = {}; // 前の本人の 2 つの操作の入力を残さない（C0 ③ 3-1 の最後の行）
     state.restore = null; state.histRoll = null; // 前の本人の復元の入力・履歴の窓を残さない
     state.flags = { seq: state.flags.seq + 1, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }; // 前の本人の印の一覧を残さない
@@ -1022,7 +1121,7 @@
     clear(box);
     L.ticksOf(initialUnits).forEach(function (t) {
       var sp = document.createElement('span');
-      sp.className = 'tick ' + t.align;
+      sp.className = 'tick center'; // どの数も真ん中を置く（M-64 ── ゲージのモックのとおり。数の箱は布の左端〜つまみの上限に合わせてある）
       sp.style.left = (t.at * 100) + '%';
       sp.textContent = t.label;
       box.appendChild(sp);
@@ -1242,7 +1341,7 @@
     state.pending = { kind: 'save', sub: state.sub, operationId: operationId, payload: payload, rollId: roll.rollId, fabricId: roll.fabricId || null, label: fabricNameOf(maskRoll(roll, state.rollSerial)) + ' ' + textOf(roll.rollLabel), labelStyle: 'name', labelTail: ' ' + textOf(roll.rollLabel), base: roll.remainingUnits, phase: 'sending', sends: 0, seq: 0, inflight: false, transmitted: false }; // transmitted: 保存の本文を受け口へ送り始めたか（第2巡 R2-1）
     result('');
     sendSave();
-    if (state.pending && state.pending.inflight) result('保存を送りました（' + NAME_MARK + '）。結果はあとで知らせます', state.pending);
+    if (state.pending && state.pending.inflight) { result('保存を送りました（' + NAME_MARK + '）。結果はあとで知らせます', state.pending); markWait(); } // 待ちの色（E-51 ── U5 の K-4 の答え）
     backToFabricAfterSave(roll.fabricId);
   }
   // 保存を送ったら、返事を待たずにその生地の詳細へ戻る（C0 ② 2-4）。前に読んだ中身があれば出し（印を付ける）、読み取りは保存の結果のあとに送る
@@ -2389,7 +2488,9 @@
     var m = state.master, fm = m.form;
     var waiting = masterEditWaiting();
     var on = (!!fm || waiting) && state.view === 'master';
+    var opening = on && $('master-form').hidden && state.scrollMoving !== 'master'; // 閉じていた欄を開く: 一覧の下に出るので、欄の頭まで送る（U5 の答え ── 進む向き）。生地マスタへ移ってきたとき（残っていた欄が出る）は、移りの送り位置のまま
     show('master-form', on);
+    if (opening) afterRender(function () { var el = $('master-form'); if (!el.hidden && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' }); });
     if (!on) return;
     // ① 前の入力の欄を伏せ、「読み込んでいます…」を出し、欄と送るボタンを押せなくする（文は待っている状態から出す ── msg に頼らない）
     show('mf-loading', waiting);

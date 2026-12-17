@@ -111,10 +111,16 @@
     #fabric-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--total-bg); border: 1px solid var(--total-line); border-radius: 14px; padding: 11px 12px; }
     #fabric-summary .amount { text-align: left; }
     #fabric-summary .counts { display: grid; gap: 2px; white-space: nowrap; }
-    #fabric-photos, #photo-retired { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+    #fabric-photos { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+    /* 退避の写真（管理者）は 1 枚ずつ横いっぱいの行: 左に小さい写し、右に文と「戻す」（U5 の K-2 の答え ── E-14） */
+    #photo-retired { gap: 10px; }
+    #photo-retired > li { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: start; }
+    #photo-retired > li > img { grid-column: 1; grid-row: 1 / span 3; }
+    #photo-retired > li > :not(img) { grid-column: 2; }
+    #photo-retired li > button { width: auto; margin-top: 2px; justify-self: start; }
     /* 写しは枠の幅に合わせる（app.js が付ける上限 160px より枠が狭いときに隣と重ならないように） */
     #fabric-photos img, #photo-retired img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; display: block; }
-    #fabric-photos li > button, #photo-retired li > button { width: 100%; margin-top: 6px; }
+    #fabric-photos li > button { width: 100%; margin-top: 6px; }
     #dock-fabric > button { width: 100%; } /* モックのとおり全幅の副ボタン（M-37・E-10） */
 
     /* ロール詳細（E-20〜E-24） */
@@ -122,11 +128,10 @@
     .adjust-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .readout { color: var(--blue); display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
     #adjusted, #intake-len { font-size: 42px; font-weight: 800; letter-spacing: -.05em; line-height: 1.16; font-variant-numeric: tabular-nums; }
-    input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--blue); display: block; }
-    .ticks { position: relative; height: 20px; margin: 0 10px; color: var(--muted); }
+    fabric-roll-gauge { display: block; margin-top: 4px; } /* 残量のゲージ（M-64 ── モック fabric-roll-gauge.html の部品。gauge.js） */
+    .ticks { position: relative; height: 29px; margin: 0 19px 0 51px; color: var(--muted); } /* 数の目盛りは布の左端（51px）〜つまみの上限（右から 19px）に合わせ、数の真ん中を置く（M-64） */
     .tick { position: absolute; top: 0; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.5; }
     .tick.center { transform: translateX(-50%); }
-    .tick.end { transform: translateX(-100%); }
     .stepbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
     .stepbar button { padding: 8px 4px; }
     .seg { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -150,6 +155,9 @@
     .msg:empty { display: none; }
     #result.ok { background: var(--teal-soft); color: var(--teal); border: 1px solid var(--ok-line); }
     #result.bad, #msg.bad { background: var(--danger-soft); color: var(--danger); } /* 結果の欄・読み込みの欄に出る失敗の文（E-52） */
+    #result.wait { background: var(--amber-soft); color: var(--amber); } /* 送った保存の結果を待つ文（E-51） */
+    html { overflow-anchor: none; } /* ブラウザの送り位置の自動の補正を使わない: 戻した位置は app.js の applyHold が当てる（補正のあるブラウザと無いブラウザで同じにする ── tg-uilook-u5fix 第2巡 U5F2-1） */
+    #restore-lines { list-style: none; padding: 0; margin: 6px 0; } /* 戻す前の確かめの行は、文の頭の「・」だけ（行の印「•」を重ねない ── U5 の K-7 の答え） */
     #pending-bar { background: var(--amber-soft); color: var(--amber); }
     #pending-bar button { margin: 6px 6px 0 0; }
     .notice { border-radius: 9px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); }
@@ -318,7 +326,7 @@
     <div id="adjust" class="card" hidden>
       <div class="adjust-top"><h2>ロールの残量</h2><span id="unsaved" class="tag teal" hidden>保存済み</span></div>
       <p class="readout"><span id="adjusted"></span><span class="unit">m</span><span id="adjust-initial" class="sub"></span></p>
-      <input type="range" id="gauge" min="0" step="1" aria-label="残量のゲージ">
+      <fabric-roll-gauge id="gauge" aria-label="残量のゲージ"></fabric-roll-gauge>
       <div id="gauge-ticks" class="ticks" aria-hidden="true"></div>
       <div id="steps" class="stepbar"></div>
       <p id="adjust-note" class="sub"></p>
@@ -469,6 +477,7 @@
   <footer id="version"></footer>
   </main>
 
+  <script src="gauge.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
