@@ -640,6 +640,7 @@
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 前の本人の生地マスタ・写真の途中・読んだ写真を残さない（段 4）
     state.photo = freshPhoto();
     photoCache = {}; photoSlots = {}; photoQueue = []; photoBusy = null;
+    unseeList(); // 前の本人の一覧の行の見張りを外す（§8.3a ── 往復 tg-photospeed 第1巡 PS1-4）
     ['mf-maker', 'mf-name', 'mf-color', 'mf-supplier', 'mf-std', 'mf-note', 'mf-reason', 'mf-code'].forEach(function (id) { $(id).value = ''; });
     ['master-list', 'fabric-photos', 'photo-retired', 'photo-swap-list'].forEach(function (id) { clear($(id)); });
     ['master-form', 'photo-swap', 'photo-retired-box', 'photo-add', 'photo-retry', 'photo-note'].forEach(function (id) { show(id, false); });
@@ -693,6 +694,7 @@
     state.authed = false;
     state.switchOn = false; show('switch-account', false);
     dropPhotoWaits(true); // 待っている写真の読み取りも切り離す（同じ本人でも、今の枠の分を読み直す ── S4BUI-R1-8）
+    unseeList(); // 一覧の行の見張りの世代も進める（区切りの前の行の知らせでは読まない ── §8.3a。サインインのあと一覧へ戻る道はどれも描き直す）
     var rf = state.master.form;
     if (rf && rf.refreshing === true) rf.problems = [REFRESH_FAIL]; // 競合のあとの読み直しは区切りで捨てる: 開き直した生地マスタに理由を出す（返事の順によらない ── S4BUI-R2-6）
     state.nav += 1; state.navLoading = false; state.navTarget = null; state.histAfterNav = null; state.afterNav = null; // 待っている読み取りを捨て、待ちの印を戻す（履歴の約束も外す）
@@ -792,6 +794,7 @@
       state.listShown = { fabrics: fabrics, at: at, serial: serial }; // 出している一覧の行（印を立てたとき、その場で描き直す ── §8.6 の 6 (c)）
       if (!fromMemo) dropPhotoErrors(); // 新しく読めた一覧: 読めなかった写真を読み直す（段 4）
       photoSlots = {};
+      unseeList(); // 前に描いた行の見張りを外す（§8.3a）
       var list = $('fabric-list');
       clear(list);
       fabrics.map(function (x) { return withCounts(maskFabric(x, serial)); }).forEach(function (f) { // 8 を満たさない行は確認中の行として、数は 9 で出す（§8.6 の 4・8・9）
@@ -806,7 +809,7 @@
         if (f.fabricChecking !== true && typeof f.photoThumbId === 'string' && f.photoThumbId !== '') { // 確認中の生地の写真は読まない（AC-U-FC-1）
           var img = document.createElement('img'); img.alt = ''; img.hidden = true;
           th.appendChild(img);
-          wantPhoto(f.fabricId, f.photoThumbId, 'thumb', img, null);
+          (function (fid, tid, im) { whenSeen(th, function () { wantPhoto(fid, tid, 'thumb', im, null); }); })(f.fabricId, f.photoThumbId, img); // 見えている行だけ読む（§8.3a）
         }
         var mid = document.createElement('span');
         var name = document.createElement('span'); name.className = 'fname'; name.textContent = parts.name; name.style.display = 'block';
@@ -1945,8 +1948,9 @@
   // ---- 段 4: 写真（段 4 の補遺 第1部 第10版 §4・§7・§8・§10 ── 登録・差し替え・削除は現場も、戻しは管理者）----
   var photoCache = {}; // 'photoId:size' → { url }（読めた）／ { text }（読めなかった枠の文）／ { loading: true }
   var photoSlots = {}; // 'photoId:size' → [{ img, span }]（読み終えたら画像・文を入れる先。描き直すたびに作り直す）
-  var photoQueue = []; // 読む写真（1 つずつ ── 一覧で何枚も同時に読まない）
-  var photoBusy = null; // 送っている写真の読み取り（1 つまで）
+  var photoQueue = []; // 読む写真（まとめて頼む ── 1 回に PHOTOS_MAX 枚まで。段 4 の補遺 §8.3a）
+  var photoBusy = null; // 送っている写真の読み取り（まとめた要求 1 つまで ── 送った項目の並び）
+  var PHOTOS_MAX = 10; // 1 回にまとめる枚数の上限（受け口と同じ ── 2026-12-17 ユーザー、P0 の問い 1 A）
   function photoKey(photoId, size) { return photoId + ':' + size; }
   // 写真の操作の途中（action: 選ぶ写真の行き先 ／ swap: 入れ替えの選択 ／ shrinking: 縮めている 1 回の印 ／ kept: 確定した失敗で残した写真 ── ページの中だけ。S4BUI-R1-9）
   function freshPhoto() { return { action: null, swap: null, shrinking: null, kept: null }; }
@@ -1974,35 +1978,84 @@
     var q = { fabricId: fabricId, photoId: photoId, size: size, gen: state.gen };
     photoCache[key] = { loading: true, q: q }; // 待ちの印は、どの読み取りのものかを持つ（古い読み取りの片づけで今の印を消さない）
     photoQueue.push(q);
-    pumpPhotos();
+    schedulePump(); // 同じ描き直しで頼んだ写真を、描き終えてからまとめて送る（§8.3a）
   }
+  var pumpScheduled = false;
+  function schedulePump() { if (pumpScheduled) return; pumpScheduled = true; afterRender(function () { pumpScheduled = false; pumpPhotos(); }); }
+  // 生地一覧の写しの枠: 画面の窓と重なったら読む（見えている行だけ ── §8.3a・P0 の問い 2 A）。重なりを測れない端末では、すぐ読む（今のとおり全部の行）
+  // 見張りの世代（seenGen）: 一覧を描き直す・本人の区切りで進める。前の世代の枠の知らせは、遅れて届いても使わずに見張りを外す
+  // （外したあとに届いた知らせで、もう出していない行の写真を頼まない ── 往復 tg-photospeed 第1巡 PS1-4）。
+  // 一覧を離れている間に届いた知らせは使わず、見張りは残す（描き直さずに一覧へ戻ったとき、見えた行をそこで読む）
+  var listSeer = null;
+  var seenGen = 0;
+  function whenSeen(el, f) {
+    var IO = window.IntersectionObserver;
+    if (typeof IO !== 'function') { f(); return; }
+    if (!listSeer) {
+      listSeer = new IO(function (entries, obs) {
+        entries.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          var cur = e.target.zcSeenGen === seenGen;
+          if (cur && state.view !== 'list') return; // 一覧を離れている: 使わず、見張りは残す
+          obs.unobserve(e.target);
+          var g = e.target.zcSeen;
+          e.target.zcSeen = null;
+          if (g && cur) g();
+        });
+      });
+    }
+    el.zcSeen = f;
+    el.zcSeenGen = seenGen;
+    listSeer.observe(el);
+  }
+  function unseeList() { seenGen++; if (listSeer) listSeer.disconnect(); } // 前の行の見張りを外し、前の世代の知らせを使わない
   // 読めなかった写真の印を捨てる（新しく読めた一覧・生地の描き直しで、もう一度読む）
   function dropPhotoErrors() { Object.keys(photoCache).forEach(function (k) { if (photoCache[k].text) delete photoCache[k]; }); }
+  // 読まない写真（前の区切りの分・その生地に印がある・もう出していない枠（描き直した）の分）
+  function photoSkip(q) { var key = photoKey(q.photoId, q.size); return q.gen !== state.gen || fabricMarked(q.fabricId) || !(photoSlots[key] && photoSlots[key].length); }
   function pumpPhotos() {
     if (photoBusy || photoQueue.length === 0 || !canAct() || state.navLoading) return; // 画面の読み取りの間は写真を読まない（移りを先に ── 返事のあと renderAll で続ける）
-    var q = photoQueue.shift();
-    var key = photoKey(q.photoId, q.size);
-    if (q.gen !== state.gen || fabricMarked(q.fabricId) || !(photoSlots[key] && photoSlots[key].length)) { if (photoCache[key] && photoCache[key].q === q) delete photoCache[key]; pumpPhotos(); return; } // 前の区切りの分・もう出していない枠（描き直した）の分は読まない
-    photoBusy = q; // 送っている 1 つ（区切りで外す ── 古い返事は、外されたあとの読み取りを止めない）
-    // 受け口は錠の中で読むファイルを決め、錠の外で Drive を読む（§8.3）。画面の移りの読み取り（navRead）とは別に送る（一覧の移りを止めない）
-    callApi(withToken({ kind: 'getPhoto', fabricId: q.fabricId, photoId: q.photoId, size: q.size })).then(function (r) {
-      if (photoBusy === q) photoBusy = null;
-      if (!fresh(r)) { if (photoCache[key] && photoCache[key].q === q) delete photoCache[key]; pumpPhotos(); return; } // 区切りの前の返事: 今の枠（読み直しを待つ）には触れない
-      if (!fabricUsable(q.fabricId, r.serial)) { // 待つ間に印が立った（外れていても、印より前に送った取り出し）: 画像を出さない（§8.6 の 5・8）
-        if (photoCache[key] && photoCache[key].q === q) delete photoCache[key];
-        var sl = photoSlots[key];
-        if (sl && sl.length && !fabricMarked(q.fabricId) && q.gen === state.gen && !photoCache[key]) { var q2 = { fabricId: q.fabricId, photoId: q.photoId, size: q.size, gen: q.gen }; photoCache[key] = { loading: true, q: q2 }; photoQueue.push(q2); } // 外れたあとに描いた枠が待っている: 今の参照の分を改めて取り出す（S4BUI3-R1-4）
-        else delete photoSlots[key];
+    var batch = [];
+    while (photoQueue.length && batch.length < PHOTOS_MAX) {
+      var q = photoQueue.shift();
+      if (photoSkip(q)) { var k = photoKey(q.photoId, q.size); if (photoCache[k] && photoCache[k].q === q) delete photoCache[k]; continue; }
+      batch.push(q);
+    }
+    if (!batch.length) return;
+    photoBusy = batch; // 送っている 1 つ（区切りで外す ── 古い返事は、外されたあとの読み取りを止めない）
+    // 受け口は錠の中で読むファイルを写真ごとに決め、錠の外で Drive を同時に読む（§8.3a）。画面の移りの読み取り（navRead）とは別に送る（一覧の移りを止めない）
+    callApi(withToken({ kind: 'getPhotos', items: batch.map(function (x) { return { fabricId: x.fabricId, photoId: x.photoId }; }) })).then(function (r) {
+      if (photoBusy === batch) photoBusy = null;
+      if (!fresh(r)) { // 区切りの前の返事は丸ごと使わない（本人の交代をまたぐと管理者の退避の写真が混じりうる ── §8.3a）: 今の枠（読み直しを待つ）には触れない
+        batch.forEach(function (x) { var key = photoKey(x.photoId, x.size); if (photoCache[key] && photoCache[key].q === x) delete photoCache[key]; });
         pumpPhotos(); return;
-      } // 待つ間に印が立った（外れていても、印より前に送った取り出し）: 画像を出さない（§8.6 の 5・8）
-      var d = dataOf(r);
-      var code = codeOf(r);
-      var c = code === 'OK' && L.photoDataValid(d, q.photoId, q.size) ? { url: 'data:image/jpeg;base64,' + d.data, serial: r.serial } : { text: code === 'OK' ? L.PHOTO_TEXT.unavailable : L.photoReadText(r.transport, code) };
-      photoCache[key] = c;
-      (photoSlots[key] || []).forEach(function (sl) { photoFill(c, sl.img, sl.span); });
-      delete photoSlots[key];
+      }
+      var items = codeOf(r) === 'OK' ? L.photosItemsOf(dataOf(r)) : null; // photoId → 項目（返事の形が違えば空）
+      batch.forEach(function (x) { photoDone(x, r, items); });
       pumpPhotos();
     });
+  }
+  // 1 枚の写真の答えを枠に入れる（使ってよいかは写真ごと・生地ごと ── §8.3a・§8.6 の 5・8）
+  function photoDone(q, r, items) {
+    var key = photoKey(q.photoId, q.size);
+    if (!fabricUsable(q.fabricId, r.serial)) { // 待つ間に印が立った（外れていても、印より前に送った取り出し）: 画像を出さない（§8.6 の 5・8）
+      if (photoCache[key] && photoCache[key].q === q) delete photoCache[key];
+      var sl = photoSlots[key];
+      if (sl && sl.length && !fabricMarked(q.fabricId) && q.gen === state.gen && !photoCache[key]) { var q2 = { fabricId: q.fabricId, photoId: q.photoId, size: q.size, gen: q.gen }; photoCache[key] = { loading: true, q: q2 }; photoQueue.push(q2); } // 外れたあとに描いた枠が待っている: 今の参照の分を改めて取り出す（S4BUI3-R1-4）
+      else delete photoSlots[key];
+      return;
+    }
+    var code = codeOf(r);
+    var c;
+    if (code !== 'OK') c = { text: L.photoReadText(r.transport, code) }; // 要求ごとの答え・届かない: 頼んだ全部の枠に同じ文
+    else {
+      var it = items && Object.prototype.hasOwnProperty.call(items, q.photoId) ? items[q.photoId] : null;
+      if (it && it.fabricId === q.fabricId && it.code === 'OK' && L.photoDataValid(it, q.photoId, q.size)) c = { url: 'data:image/jpeg;base64,' + it.data, serial: r.serial };
+      else c = { text: it && it.fabricId === q.fabricId && typeof it.code === 'string' && it.code !== 'OK' ? L.photoReadText('response', it.code) : L.PHOTO_TEXT.unavailable }; // 項目が欠けた・形が違う: 読めない
+    }
+    photoCache[key] = c;
+    (photoSlots[key] || []).forEach(function (s2) { photoFill(c, s2.img, s2.span); });
+    delete photoSlots[key];
   }
   function photoStale() { return !!state.fabricId && state.fabricStale[state.fabricId] === true; } // 書き込みのあとの読み直しができていない生地（S4BUI-R2-8）
   function photoLocked() { return editLocked() || !!state.pending || busySaving() || !!state.photo.shrinking || photoStale(); } // 縮めている間も 1 回の操作の途中（S4BUI-R1-9）
@@ -2020,6 +2073,7 @@
     var ul = $('fabric-photos');
     clear(ul);
     photoSlots = {};
+    renderFabricHeadThumb(f); // 届け先を作り直したので、見出しの写しの届け先も作り直す（読んでいる途中の見出しが空のまま残らない ── 往復 tg-photospeed 第1巡 PS1-2）
     renderPhotoNote();
     var photos = f && f.fabricChecking !== true ? L.photosOf(f) : null;
     var active = photoActive(f);
@@ -2986,9 +3040,23 @@
   function isRetireKind(kind) { return kind === 'retire' || kind === 'unretire'; }
   function freshDw() { return { items: [], loaded: false }; }
   // 閉じていた欄を開いたら、欄の頭まで送る（基準 AC-U-DW-4 ── 生地マスタの欄と同じ作り。ロール詳細へ移ってきたときは移りの送り位置のまま）
-  function scrollOnOpen(id, on) {
+  function scrollOnOpen(id, on, done) {
     if (!on || !$(id).hidden || state.scrollMoving === state.view) return;
-    afterRender(function () { var el = $(id); if (!el.hidden && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' }); });
+    afterRender(function () { var el = $(id); if (!el.hidden && typeof el.scrollIntoView === 'function') { el.scrollIntoView({ block: 'start' }); if (done) done(); } });
+  }
+  // 復元の欄（H-1 ── 基準 AC-U-DW-5）: 開いて欄の頭へ送ったときの位置と理由の欄を控え、中身（プレビュー）が届いて描いたあとに、もう 1 回だけ送る。
+  // その間に画面の位置が変わった・理由を打ち始めていたら送らない（人が動かした ── 2026-12-17 ユーザー、P0 の問い 5 A）
+  var restoreScrollMark = null;
+  function restoreScrollAgain(seq) {
+    var m = restoreScrollMark;
+    restoreScrollMark = null; // 1 回だけ
+    if (!m || m.seq !== seq) return;
+    afterRender(function () {
+      var rs = state.restore, el = $('restore-form');
+      if (!rs || rs.seq !== seq || el.hidden || state.view !== 'roll') return;
+      if (pageScrollY() !== m.y || rs.reason !== m.reason) return;
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+    });
   }
   // 押せない: 送れない・読み取りの途中・道具・結果を待つ操作がある・新しく読めていない（世代が無い）・管理者の操作を拒まれた
   function retireLocked() {
@@ -3179,6 +3247,7 @@
       }
       rs.data = d;
       renderAll();
+      restoreScrollAgain(seq); // 中身が届いて欄が伸びたあと、もう 1 回だけ欄の頭へ（H-1 ── AC-U-DW-5）
       return true;
     });
   }
@@ -3199,7 +3268,7 @@
   function renderRestore() {
     var rs = state.restore, roll = state.roll;
     var on = !!rs && !!roll && state.view === 'roll' && roll.rollId === rs.rollId;
-    scrollOnOpen('restore-form', on); // 開いたら欄の頭まで送る（基準 AC-U-DW-4）
+    if (on) { var rsSeq = rs.seq; scrollOnOpen('restore-form', on, function () { var r2 = state.restore; restoreScrollMark = r2 && r2.seq === rsSeq ? { seq: rsSeq, y: pageScrollY(), reason: r2.reason } : null; }); } // 開いたら欄の頭まで送る（基準 AC-U-DW-4）。位置を控える（AC-U-DW-5）
     show('restore-form', on);
     if (!on) return;
     show('restore-loading', rs.loading);

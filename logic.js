@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s4c-2'; // 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-photospeed-1'; // 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -1412,6 +1412,23 @@
   }
   /** 写真の取り出しの返事が使える形か（base64 の文字）。 */
   function photoDataValid(d, photoId, size) { return !!d && d.photoId === photoId && d.size === size && d.mime === 'image/jpeg' && str(d.data) && /^[A-Za-z0-9+/]+={0,2}$/.test(d.data); }
+  /**
+   * まとめた取り出し（getPhotos ── 段 4 の補遺 §8.3a）の返事の項目を、photoId ごとに引ける形にする。
+   * 形の違う項目（photoId の無いもの）は入れない。同じ photoId の項目が 2 つ以上あれば、その photoId は丸ごと入れない（どれを信じるか決められない ──
+   * その写真は「読めない」。ほかの写真の項目は使う ── 往復 tg-photospeed 第1巡 PS1-3）。data.photos が配列でなければ空（どの写真も「読めない」になる）。
+   */
+  function photosItemsOf(d) {
+    var out = {};
+    var dup = {};
+    if (!d || !Array.isArray(d.photos)) return out;
+    d.photos.forEach(function (it) {
+      if (!it || typeof it !== 'object' || !str(it.photoId)) return;
+      if (Object.prototype.hasOwnProperty.call(out, it.photoId)) dup[it.photoId] = true;
+      else out[it.photoId] = it;
+    });
+    Object.keys(dup).forEach(function (id) { delete out[id]; });
+    return out;
+  }
   /** 詳細の写真の欄が使える形か（表示中の [{ photoId, slot }] ── slot の順に並べ直して返す。形が違えば null）。 */
   function photosOf(f) {
     if (!f || !Array.isArray(f.photos)) return null;
@@ -1725,7 +1742,7 @@
     SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
     // 段 4
     FABRIC_CHECKING_NAME: FABRIC_CHECKING_NAME, PHOTO_TEXT: PHOTO_TEXT, PHOTO_NO_BODY_TEXT: PHOTO_NO_BODY_TEXT, isS4Kind: isS4Kind, isPhotoKind: isPhotoKind, fabricTitle: fabricTitle,
-    photoNoteText: photoNoteText, photoReadText: photoReadText, photoDataValid: photoDataValid, photosOf: photosOf, retiredLine: retiredLine,
+    photoNoteText: photoNoteText, photoReadText: photoReadText, photoDataValid: photoDataValid, photosItemsOf: photosItemsOf, photosOf: photosOf, retiredLine: retiredLine,
     fabricNoteText: fabricNoteText, stdFromText: stdFromText, stdToText: stdToText, fabricFormProblems: fabricFormProblems, fabricRegisterPayload: fabricRegisterPayload, fabricEditFields: fabricEditFields,
     fabricEditPayload: fabricEditPayload, fabricActivePayload: fabricActivePayload, photoPayload: photoPayload,
     // 画面の見た目の仕上げ（U3）
