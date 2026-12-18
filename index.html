@@ -175,9 +175,9 @@
     ul.hist li > button { margin-top: 6px; display: block; margin-left: auto; } /* 戻すボタンはカードの右下（E-42・M-35） */
 
     /* 管理者の画面（E-40・E-41） */
-    #master-list > li, #admin-list > li, #flag-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+    #master-list > li, #admin-list > li, #flag-list > li, #users-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-    #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
+    #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #users-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
     #master-list > li > [data-act="retire"] { margin-left: auto; }
 
     pre { white-space: pre-wrap; word-break: break-all; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 6px; font-size: 13px; }
@@ -194,6 +194,7 @@
       <button type="button" id="intake-back" class="back" hidden>‹ 生地</button>
       <button type="button" id="admin-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="master-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="users-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="dw-back" class="back" hidden>‹ 一覧</button>
     </div>
     <strong id="topbar-title">在庫ちゃん</strong>
@@ -223,7 +224,7 @@
 
   <section id="view-list" hidden>
     <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
-    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button></div>
+    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button></div>
     <div>
       <p class="eyebrow">FABRIC INVENTORY</p>
       <h1 id="list-heading">生地を探す</h1>
@@ -463,6 +464,27 @@
       </div>
       <div class="row"><button type="button" id="mf-cancel">やめる</button>
       <button type="button" id="mf-send" class="primary">保存</button></div>
+    </div>
+  </section>
+
+  <section id="view-users" hidden>
+    <h1>利用者</h1>
+    <div class="row"><button type="button" id="users-reload">読み直す</button>
+    <button type="button" id="users-new">利用者を足す</button></div>
+    <p id="users-checking" class="muted" hidden></p>
+    <p id="users-note" class="muted" hidden></p>
+    <ul id="users-list" class="rows"></ul>
+    <div id="users-form" class="card" hidden>
+      <h3 id="uf-title"></h3>
+      <p id="uf-email-row"><label for="uf-email">メール（Gmail）</label><br><input type="email" id="uf-email" maxlength="254" autocomplete="off"></p>
+      <p id="uf-email-fixed" class="muted" hidden></p>
+      <p><label for="uf-name">表示名（1〜50 文字）</label><br><input type="text" id="uf-name" maxlength="50"></p>
+      <p id="uf-role-row"><label for="uf-role">役割</label><br><select id="uf-role"><option value="">選んでください</option><option value="field">現場</option><option value="admin">管理者</option></select></p>
+      <p id="uf-active-row"><label for="uf-active">利用</label><br><select id="uf-active"><option value="true">有効</option><option value="false">無効</option></select></p>
+      <p id="uf-self" class="muted" hidden></p>
+      <p id="uf-problems" class="msg" style="white-space:pre-line" hidden></p>
+      <div class="row"><button type="button" id="uf-cancel">やめる</button>
+      <button type="button" id="uf-send" class="primary">保存</button></div>
     </div>
   </section>
 

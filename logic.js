@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-photospeed-1'; // 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s4d-1'; // 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -1157,7 +1157,7 @@
   }
   /** 履歴の返事が画面に出せる形か（items が並び）。 */
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
-  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み',
+  var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', edit_user: '利用者の変更', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み',
     register_fabric: '生地の登録', edit_fabric: '生地の変更', retire_fabric: '生地の廃止', unretire_fabric: '廃止の取り消し', add_photo: '写真の登録', replace_photo: '写真の差し替え', delete_photo: '写真の削除', restore_photo: '写真の戻し' };
 
   // ---- 復元・要確認の印（段 3 の補遺 §8.1〜§8.4・§10） ----
@@ -1379,6 +1379,139 @@
     var failed = d.failed.concat(S4_TAIL);
     WRITE_KINDS[k] = { valid: d.valid, failed: failed, failedText: textsFor(failed, d.over), ok: d.ok, unknown: d.noun + 'ができたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: d.noun + 'ができませんでした', noun: d.noun };
   });
+
+  // ---- 利用者の管理（段 4 の補遺 第3部 §35・§38・§40・§40.1 ── 管理者だけ）----
+  var USER_ROLE_TEXT = { admin: '管理者', field: '現場' };
+  // 確定した失敗の符号（受け口 06_ops.gs の ZC_FAILED_CODES_.register_user・edit_user と、持ち主が片づけた STOPPED_NO_EFFECT）。
+  // ★ FORBIDDEN_ROLE は入れない（§40.1 ── 受け口の 3b は前の結果を読まずに断るので、確定した失敗としない。答えは「結果が分からない」になり、画面が元の操作 ID で照会する）
+  // ★ NOT_GMAIL は本人の拒否の組（ACCOUNT）にもあるが、saveOutcome は失敗の一覧を先に見るので、利用者の操作では入力の誤りとして出す
+  var USER_ADD_FAILED = ['NOT_GMAIL', 'BAD_NAME', 'DUPLICATE_EMAIL', 'ID_EXHAUSTED', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var USER_EDIT_FAILED = ['NOT_FOUND', 'DATA_CONFLICT', 'SELF_CHANGE', 'VERSION_CONFLICT', 'EMAIL_BOUND', 'NOT_GMAIL', 'BAD_NAME', 'DUPLICATE_EMAIL', 'NO_CHANGE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var USER_TOO_LARGE_TEXT = '保存する内容の全体が上限を超えました。管理者に設定（予定の大きさの上限）の確認を頼んでください';
+  // §40 の文（★ 案 ── 対応表に書く）。次の手（「読み直します」など）を除いた文は §40.1 で使う（bare）
+  var USER_TEXT = {
+    NOT_GMAIL: { full: 'Gmail のアドレス（…@gmail.com）を入れてください' },
+    BAD_NAME: { full: '表示名は 1〜50 文字で入れてください' },
+    DUPLICATE_EMAIL: { full: 'このメールの人はもう登録されています' },
+    DUPLICATE_EMAIL_ADD: { full: 'このメールの人はもう登録されています（無効の人を含む）。無効の人なら、その行を有効に戻してください', bare: 'このメールの人はもう登録されています（無効の人を含む）' },
+    VERSION_CONFLICT: { full: 'ほかの人が先に直しました。読み直します', bare: 'ほかの人が先に直しました' },
+    SELF_CHANGE: { full: '自分の役割と利用可否は、ほかの管理者が変えます' },
+    EMAIL_BOUND: { full: 'サインイン済みの人のメールは直せません' },
+    NO_CHANGE: { full: '変わったところがありません' },
+    NOT_FOUND: { full: T.notFound },
+    DATA_CONFLICT: { full: T.conflict },
+    ID_EXHAUSTED: { full: 'いま足せませんでした。もう一度押してください', bare: 'いま足せませんでした' },
+    TOO_LARGE: { full: USER_TOO_LARGE_TEXT },
+    STOPPED_NO_EFFECT: { full: '途中で止まり、反映しませんでした。もう一度やり直してください', bare: '途中で止まり、反映しませんでした' },
+  };
+  function userTextOf(kind, code, bare) {
+    var key = code === 'DUPLICATE_EMAIL' && kind === 'userAdd' ? 'DUPLICATE_EMAIL_ADD' : code;
+    if (!own(USER_TEXT, key)) return null;
+    return bare && USER_TEXT[key].bare ? USER_TEXT[key].bare : USER_TEXT[key].full;
+  }
+  function userFailedTexts(kind, codes) { var o = {}; codes.forEach(function (c) { o[c] = userTextOf(kind, c, false); }); return o; }
+  // 結果の形（受け口 20_users.gs の validUserResult_ と同じ欄 ── { code: 'OK', userId }）。直すは送った相手と同じ userId
+  function validUserResult(r, e) { return okResult(r) && keysAre(r, ['code', 'userId']) && str(r.userId) && sameIf(exp(e).userId, r.userId); }
+  WRITE_KINDS.userAdd = { valid: validUserResult, failed: USER_ADD_FAILED, failedText: userFailedTexts('userAdd', USER_ADD_FAILED), ok: '利用者を足しました', unknown: '利用者を足せたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: '利用者を足せませんでした', noun: '利用者の追加' };
+  WRITE_KINDS.userEdit = { valid: validUserResult, failed: USER_EDIT_FAILED, failedText: userFailedTexts('userEdit', USER_EDIT_FAILED), ok: '利用者を直しました', unknown: '利用者を直せたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: '利用者を直せませんでした', noun: '利用者の変更' };
+  function isUserKind(kind) { return kind === 'userAdd' || kind === 'userEdit'; }
+  // §40 の表: 入れた値を消す答え（ほかの確定した失敗は入れた値を残す）・一覧を読み直す答え
+  var USER_CLEAR_INPUT = ['VERSION_CONFLICT', 'SELF_CHANGE', 'EMAIL_BOUND', 'NOT_FOUND', 'DATA_CONFLICT'];
+  var USER_REREAD = ['VERSION_CONFLICT', 'EMAIL_BOUND', 'NOT_FOUND', 'DATA_CONFLICT', 'STOPPED_NO_EFFECT'];
+  /** 成功の文（§40 の OK の行）。name: 足した人の表示名・直した人の（直す前の）表示名。分からなければ「利用者」 */
+  function userOkText(kind, name) {
+    var who = typeof name === 'string' && name !== '' ? name + 'さん' : '利用者';
+    return kind === 'userAdd' ? who + 'を足しました。初めてサインインしたときに使えるようになります' : who + 'を直しました';
+  }
+  /** 管理者でなくなったとき（§40.1）に出す、照会を始める前の文 */
+  var USER_FORBIDDEN_TEXT = '管理者の操作ができなくなりました。送った操作の結果を確かめます';
+  /**
+   * 管理者の導線を止めている間の照会の答え（§40.1 の表）。code: 照会の返事の符号（通信の失敗は undefined）。
+   * 返す: { text, bad } ── 操作 ID を捨てる答え ／ null ── 当たらない（§29.1 のまま ── 操作 ID を保って照会し直す）
+   */
+  function userStoppedQuery(kind, code, data, expect) {
+    var add = kind === 'userAdd';
+    var d = data && typeof data === 'object' ? data : {};
+    if (code === 'DONE') {
+      if (validUserResult(d.result, add ? null : expect) && (add || (typeof exp(expect).userId === 'string' && exp(expect).userId !== ''))) return { text: add ? '利用者を足しました' : '利用者を直しました', bad: false };
+      return { text: add ? '足す操作の結果を確かめられませんでした（管理者に連絡）' : '直す操作の結果を確かめられませんでした（管理者に連絡）', bad: true };
+    }
+    if (code === 'FAILED') {
+      var rc = d.result && typeof d.result.code === 'string' ? d.result.code : '';
+      if (rc === '') return null; // 理由を読めない答えは照会を閉じない
+      var head = add ? '足す操作は反映されませんでした' : '直す操作は反映されませんでした';
+      if (rc === 'STOPPED_NO_EFFECT') return { text: '途中で止まり、反映しませんでした', bad: true };
+      var t = userTextOf(kind, rc, true);
+      return { text: head + '（' + (t === null ? WRITE_KINDS[add ? 'userAdd' : 'userEdit'].failedDefault : t) + '）', bad: true };
+    }
+    if (code === 'NOT_RECEIVED') return { text: add ? '足す操作は届いていませんでした' : '直す操作は届いていませんでした', bad: true };
+    if (code === 'UNVERIFIABLE') return { text: unverifiableText(d), bad: true };
+    if (code === 'OPERATION_MISMATCH') return { text: T.mismatch, bad: true };
+    return null;
+  }
+  function userMailText(v) { return typeof v === 'string' ? v.trim().toLowerCase() : ''; }
+  function userNameText(v) { return typeof v === 'string' ? v.trim() : ''; }
+  /**
+   * 入れた値の確かめ（受け口と同じ決まり ── §35.1・§35.2。送る前に画面でも見る）。mode: 'add' か 'edit'。row: 直す相手の行（edit）
+   * 返す: 問題の文の並び
+   */
+  function userFormProblems(form, mode, row) {
+    var out = [];
+    var mailOn = mode === 'add' || (!!row && row.signedIn === false && row.self !== true && userMailText(form.email) !== userMailText(row.email)); // 直すときは、メールを変えるときだけ確かめる（受け口も変わる列だけ ── AC-US-E-0）
+    if (mailOn && !(userMailText(form.email).length <= 254 && /^[^@\s]+@gmail\.com$/.test(userMailText(form.email)))) out.push(USER_TEXT.NOT_GMAIL.full); // そろえたあと 254 字まで（受け口 userMailError_ と同じ ── S4D-B1-5）
+    var n = userNameText(form.displayName);
+    if (n.length < 1 || n.length > 50) out.push(USER_TEXT.BAD_NAME.full);
+    if (mode === 'add' && !own(USER_ROLE_TEXT, form.role)) out.push('役割を選んでください');
+    return out;
+  }
+  /** 直すの変更（変わる欄だけ）。自分の行は表示名だけ・サインイン済みの人はメールを送らない（§35.2・C0 2-1 B・5-1） */
+  function userEditChanges(row, form) {
+    var ch = {};
+    if (row.signedIn === false && row.self !== true && userMailText(form.email) !== userMailText(row.email)) ch.email = userMailText(form.email);
+    if (userNameText(form.displayName) !== row.displayName) ch.displayName = userNameText(form.displayName);
+    if (row.self !== true) {
+      if (own(USER_ROLE_TEXT, form.role) && form.role !== row.role) ch.role = form.role;
+      if (typeof form.active === 'boolean' && form.active !== row.active) ch.active = form.active;
+    }
+    return ch;
+  }
+  function userAddPayload(operationId, form) { return { kind: 'addUser', operationId: operationId, email: userMailText(form.email), displayName: userNameText(form.displayName), role: form.role }; }
+  /** 直すの本文。expected は画面が読んだ行の 4 つ（§35.2 ── 4 つのどれかが変わっていれば受け口が VERSION_CONFLICT で断る） */
+  function userEditPayload(operationId, row, changes) {
+    return { kind: 'editUser', operationId: operationId, userId: row.userId, expected: { email: row.email, displayName: row.displayName, role: row.role, active: row.active }, changes: changes };
+  }
+  /** 確かめの窓の文（C0 7-6 A ── 無効にする・役割を変える。ほかは窓を出さない）。無ければ null */
+  function userConfirmText(name, changes) {
+    var lines = [];
+    var who = (typeof name === 'string' && name !== '' ? name : 'この利用者') + 'さん';
+    if (changes && changes.active === false) lines.push(who + 'を無効にします。この人は次の操作から使えなくなります。');
+    if (changes && own(USER_ROLE_TEXT, changes.role)) lines.push(who + 'を' + USER_ROLE_TEXT[changes.role] + 'にします。');
+    return lines.length === 0 ? null : lines.join('') + 'よろしいですか？';
+  }
+  /** 一覧の行の形（§38）。要確認・確認中の行は値を持たない */
+  function userRowComplete(u) {
+    if (!u || typeof u !== 'object') return false;
+    if (u.needsReview === true) return keysAre(u, ['userId', 'needsReview']) && typeof u.userId === 'string'; // 要確認の行は ID が空でもよい（ID のセルが空の行 ── 受け口 readListUsers_。Codex tg-s4d-build 第1巡 S4D-B1-4）
+    if (!str(u.userId)) return false;
+    if (u.checking === true) return keysAre(u, ['userId', 'checking', 'self']) && typeof u.self === 'boolean';
+    return keysAre(u, ['userId', 'email', 'displayName', 'role', 'active', 'signedIn', 'updatedAt', 'updatedByName', 'updatedByHidden', 'self']) &&
+      typeof u.email === 'string' && typeof u.displayName === 'string' && own(USER_ROLE_TEXT, u.role) && typeof u.active === 'boolean' && typeof u.signedIn === 'boolean' &&
+      typeof u.updatedAt === 'string' && typeof u.updatedByName === 'string' && typeof u.updatedByHidden === 'boolean' && typeof u.self === 'boolean';
+  }
+  function usersDataComplete(d) { return !!d && Array.isArray(d.users) && d.users.every(userRowComplete) && nonNegInt(d.checkingAdds); }
+  /** 直す欄を開ける行か（要確認・確認中は開かない ── §40） */
+  function userRowEditable(u) { return !!u && u.needsReview !== true && u.checking !== true; }
+  /** 一覧の行の文（§38・C0 7-3 A ──「最後の更新」） */
+  function userRowText(u) {
+    if (u.needsReview === true) return '要確認（管理者が確かめます）';
+    if (u.checking === true) return '確認中' + (u.self ? '（自分）' : '');
+    var by = u.updatedByHidden ? '確認中' : u.updatedByName;
+    return [u.displayName + (u.self ? '（自分）' : ''), u.email, USER_ROLE_TEXT[u.role], u.active ? '有効' : '無効', u.signedIn ? 'サインイン済み' : 'まだサインインしていません',
+      '最後の更新 ' + hmDateText(u.updatedAt) + (by !== '' ? ' ' + by : '')].join('　');
+  }
+  function hmDateText(at) { var m = typeof at === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(at) : null; return m ? m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5] : textOf0(at); }
+  function textOf0(v) { return v === null || v === undefined ? '' : String(v); }
+  function checkingAddsText(n) { return nonNegInt(n) && n > 0 ? '足している途中の利用者が ' + n + ' 人います（確認中）' : ''; }
   /** 段 4 の書き込みの種類か（生地の 4 つ・写真の 4 つ）。 */
   function isS4Kind(kind) { return own(S4_KINDS, kind); }
   function isPhotoKind(kind) { return kind === 'photoAdd' || kind === 'photoReplace' || kind === 'photoDelete' || kind === 'photoRestore'; }
@@ -1741,7 +1874,9 @@
     TIMING_HEADER: TIMING_HEADER, timingRow: timingRow, fitLongSide: fitLongSide, seriesDecision: seriesDecision,
     SINK_LIMIT: SINK_LIMIT, SINK_CHARS: SINK_CHARS, sinkRow: sinkRow, sinkChunk: sinkChunk,
     // 段 4
-    FABRIC_CHECKING_NAME: FABRIC_CHECKING_NAME, PHOTO_TEXT: PHOTO_TEXT, PHOTO_NO_BODY_TEXT: PHOTO_NO_BODY_TEXT, isS4Kind: isS4Kind, isPhotoKind: isPhotoKind, fabricTitle: fabricTitle,
+    FABRIC_CHECKING_NAME: FABRIC_CHECKING_NAME, PHOTO_TEXT: PHOTO_TEXT, PHOTO_NO_BODY_TEXT: PHOTO_NO_BODY_TEXT, isS4Kind: isS4Kind, isPhotoKind: isPhotoKind, isUserKind: isUserKind, USER_ADD_FAILED: USER_ADD_FAILED, USER_EDIT_FAILED: USER_EDIT_FAILED, USER_CLEAR_INPUT: USER_CLEAR_INPUT, USER_REREAD: USER_REREAD, USER_FORBIDDEN_TEXT: USER_FORBIDDEN_TEXT, USER_ROLE_TEXT: USER_ROLE_TEXT,
+    userOkText: userOkText, userStoppedQuery: userStoppedQuery, userFormProblems: userFormProblems, userEditChanges: userEditChanges, userAddPayload: userAddPayload, userEditPayload: userEditPayload, userConfirmText: userConfirmText,
+    usersDataComplete: usersDataComplete, userRowEditable: userRowEditable, userRowText: userRowText, checkingAddsText: checkingAddsText, fabricTitle: fabricTitle,
     photoNoteText: photoNoteText, photoReadText: photoReadText, photoDataValid: photoDataValid, photosItemsOf: photosItemsOf, photosOf: photosOf, retiredLine: retiredLine,
     fabricNoteText: fabricNoteText, stdFromText: stdFromText, stdToText: stdToText, fabricFormProblems: fabricFormProblems, fabricRegisterPayload: fabricRegisterPayload, fabricEditFields: fabricEditFields,
     fabricEditPayload: fabricEditPayload, fabricActivePayload: fabricActivePayload, photoPayload: photoPayload,

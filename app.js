@@ -107,6 +107,7 @@
     restore: null, // 復元の入力 { rollId, targetHistoryId, data（プレビューの返事）, loading, problem, reason, seq }（§8.4）
     flags: { seq: 0, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }, // 要確認の印の一覧（§8.2）と、確認済みにする入力 form: { flagId, label }
     // 段 4: 生地マスタ（管理者 ── 段 4 の補遺 第1部 §8.1・§8.5）: 一覧（廃止も）・種類の選択肢・世代・入力 form: { mode: 'register'|'edit', fabricId, version, base, epoch, label, problems }
+    users: freshUsers(), usersWrite: 0, // 利用者の画面（段 4 の補遺 第3部 §38）と、利用者の書き込みが変えた（かもしれない）回数
     master: { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: 0 }, // codeSeq: 入力欄の要求の番号（開く・やめる・種類を選ぶで進め、古い詳細・記号の既定の返事を捨てる ── S4BUI-R1-5）
     afterNav: null, // 書き込みが決まったとき画面の読み取りが途中だった: その読み取りのあとで、出している画面をもう一度読む（{ fabricId } ── S4BUI-R1-7）
     // 段 4: 写真の操作の途中（action: 選んだら送る { mode: 'add'|'replace', fabricId, photoId } ／ swap: 入れ替える写真を選ぶ { fabricId, photoId }）
@@ -196,7 +197,7 @@
   function rollPending(rollId) { var p = state.pending; return !!p && p.kind !== 'register' && !!p.rollId && p.rollId === rollId; } // そのロールの保存・訂正・編集の結果を待っている（読むだけ ── 1-4・4-5）
   // 端末に残す種類（段 3 の補遺 §14 の 7 の補い）: ロールを対象にする書き込みと、確認済みにする（対象は印の ID）
   // ★ 端末に残す種類は別の一覧で持つ（ロールを対象にする書き込みの種類を足しても、端末に残す種類は増えない）
-  var STORE_KINDS = ['save', 'correct', 'edit', 'restore', 'resolve', 'retire', 'unretire', 'fabricRegister', 'fabricEdit', 'fabricRetire', 'fabricUnretire', 'photoAdd', 'photoReplace', 'photoDelete', 'photoRestore']; // 段 4 の 8 つも端末に残す（生地 ID を運ぶ ── 段 4 の補遺 §7）
+  var STORE_KINDS = ['save', 'correct', 'edit', 'restore', 'resolve', 'retire', 'unretire', 'fabricRegister', 'fabricEdit', 'fabricRetire', 'fabricUnretire', 'photoAdd', 'photoReplace', 'photoDelete', 'photoRestore', 'userAdd', 'userEdit']; // 利用者の 2 つも残す（操作 ID・本人・種類・対象だけ ── 段 4 の補遺 第3部 §40）。段 4 の 8 つも端末に残す（生地 ID を運ぶ ── 段 4 の補遺 §7）
   function storeKind(kind) { return STORE_KINDS.indexOf(kind) >= 0; }
 
   // ---- 受け口への呼び出し ----
@@ -343,7 +344,7 @@
       note(r);
       var o = L.readOutcome(r.transport, codeOf(r));
       if (o.kind !== 'ok') {
-        readFailed(o);
+        readFailed(o, target);
         // 前に読んだ中身を出していれば、残したまま印を変える（変えられないまま ── AC-U-C-4）
         if (state.cacheMark && state.cacheMark.target === target) setCacheMark({ target: target, at: state.cacheMark.at, failed: true });
         renderAll(); // ボタンの押せる・押せないを今の状態に合わせ直す
@@ -375,21 +376,22 @@
     if (!canAct()) return;
     // 書き込みのあとの読み直し（afterNav を立てるのは生地マスタ・写真の結果だけ）: 「読み直しています…」（V-2）。生地マスタは master-note が出す
     if (state.view === 'master') readMaster();
+    else if (state.view === 'users') readUsers();
     else if (state.view === 'fabric' && state.fabricId && (!a.fabricId || state.fabricId === a.fabricId)) { state.rereadTarget = { t: 'getFabric:' + state.fabricId, nav: state.nav }; readFabric(state.fabricId); }
     else if (state.view === 'list') { state.rereadTarget = { t: 'listFabrics:', nav: state.nav }; readList(); }
     state.rereadTarget = null; // 送らずに終わったときも、あとの読み取りに持ち越さない
   }
 
   // ---- 画面の切り替え ----
-  var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master', 'deletewait'];
+  var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master', 'deletewait', 'users'];
   var ATTR_RADIOS = ['in-owner-self', 'in-owner-other', 'in-face-in', 'in-face-out', 'info-owner-self', 'info-owner-other', 'info-face-in', 'info-face-out']; // ロールの属性の選び（基準 AC-RA-U-1・AC-RA-U-5）
   // 画面を移ったときの送り位置（U5 の iPhone の答え「進むとき上から・戻るとき元の位置」── 計画の前提 5 の例外）:
   // 画面の深さ（一覧 0 → 生地詳細・確認の一覧・生地マスタ 1 → ロール詳細・入荷登録 2）。深い画面へ・同じ深さの別の画面へ移ったら上から出す。
   // 浅い画面へ戻ったら、その画面を離れたときの位置へ戻す（同じ一覧・同じ生地のときだけ。違う生地なら上から）。同じ画面の描き直しでは動かさない。
   // サインインし直しは画面の移りに数えない: サインインの画面へは動かさず、サインインのあとに戻った画面は、離れたときと同じ中身なら元の位置へ戻す
-  var VIEW_DEPTH = { list: 0, fabric: 1, admin: 1, master: 1, deletewait: 1, roll: 2, intake: 2 };
+  var VIEW_DEPTH = { list: 0, fabric: 1, admin: 1, master: 1, deletewait: 1, users: 1, roll: 2, intake: 2 };
   function scrollKeyOf(view) {
-    if (view === 'list' || view === 'admin' || view === 'master' || view === 'deletewait') return view;
+    if (view === 'list' || view === 'admin' || view === 'master' || view === 'deletewait' || view === 'users') return view;
     if (view === 'fabric') return state.fabricId ? 'fabric:' + state.fabricId : null;
     if (view === 'roll') return state.rollId ? 'roll:' + state.rollId : null;
     return null;
@@ -489,23 +491,24 @@
     setCacheMark(null); // 画面を出し直した: 前に読んだ中身を出すときは、出したあとで印を付け直す
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
     if (name !== 'fabric' && prevView !== name) state.photo = freshPhoto(); // 生地詳細を離れた: 写真の操作の途中（縮めている途中・残した写真を含む）を捨てる
+    if (name !== 'users' && prevView === 'users') closeUserForm(); // 利用者の画面を離れた: 入れた値を消す（§40 の ②）
     if (name !== 'master') state.master.editWait = null; // 生地マスタを離れた: 待っている直す詳細の返事を使わない（戻って続けた登録の入力を替えない ── S4BUI-R2-3）
     if (name !== 'fabric' && name !== 'list') dropPhotoWaits(false); // 写真を出さない画面へ移った: まだ送っていない写真を読まない（S4BUI-R1-8）
-    show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master' && name !== 'deletewait'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
+    show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master' && name !== 'deletewait' && name !== 'users'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
     renderTopbar();
     renderPendingBar();
   }
   // 上の帯（M-30）: 一覧とサインインはアイコンと「在庫ちゃん」、ほかは戻ると画面名。名乗りの行は一覧でだけ（M-31）
-  var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'], deletewait: ['dw-back', '削除待ち'] };
+  var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'], deletewait: ['dw-back', '削除待ち'], users: ['users-back', '利用者'] };
   function renderTopbar() {
     var t = Object.prototype.hasOwnProperty.call(TOPBAR, state.view) ? TOPBAR[state.view] : null;
-    ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back', 'dw-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
+    ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back', 'dw-back', 'users-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
     setText('roll-back', state.rollFrom === 'deletewait' ? '‹ 削除待ち' : '‹ 生地');
     show('topbar-brand', !t);
     $('topbar').className = t ? 'topbar' : 'topbar home';
     setText('topbar-title', t ? t[1] : '在庫ちゃん');
     show('switch-account', !!state.switchOn && state.view === 'list');
-    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden);
+    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden || !$('to-users').hidden);
   }
   // 下の固定の帯（M-37）: 帯の高さの分だけ本文の下に余白を取る（本文の最後が帯に隠れない）
   function fitDock() {
@@ -546,7 +549,8 @@
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 生地マスタも閉じる（段 4）
     clear($('master-list'));
     state.dw = freshDw(); clear($('dw-list')); // 削除待ちの一覧も閉じる（段 4 の補遺 第2部）
-    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
+    usersStopped(); // 利用者の画面とボタンも閉じる（段 4 の補遺 第3部 §40.1）
+    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait' || state.view === 'users') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
   }
   // 管理者だけの操作を、今の本人への直接の答えで拒まれた（S4BUI-R1-10）: 管理者の導線・管理者の一覧・退避の写真・入れ替えの選択を止める。
   // 生地マスタの入力は残す（§10 ── 送れなくする: masterLocked）。戻すのは、受け口が管理者としてサインインを通したときだけ（denyAdmin と同じ）
@@ -560,11 +564,22 @@
     state.dw = freshDw(); clear($('dw-list'));
     state.master.items = []; state.master.editWait = null; // 生地マスタの一覧（廃止を含む）を隠す。入力（下書き）は残す（S4BUI-R2-4）
     clear($('master-list'));
+    usersStopped(); // 利用者の画面とボタンも閉じ、入れた値も消す（段 4 の補遺 第3部 §40.1 の ①②）
+    if (state.view === 'users') { navStart(); showView('list'); }
     if (state.view === 'fabric') renderPhotos(); // 今の画面の退避の欄も閉じる（どの操作の拒否でも ── S4BUI-R3-2）
   }
   // 読み取りの失敗の扱い（文を出す。期限切れ・トークンの形の拒否ならサインインし直しを求める）
-  function readFailed(o) {
+  function readFailed(o, target) {
     if (o.kind === 'expired' || o.kind === 'reauth') { needSignin(o.text); return; }
+    // 利用者の一覧の読み取りで本人の拒否（INACTIVE・NOT_REGISTERED ほか）: 利用者の画面・一覧・入れた値・管理者の導線を閉じ、サインインの画面へ戻す
+    // （段 4 の補遺 第3部 §39.1 ── Codex tg-s4d-build 第1巡 S4D-B1-1）。結果を確かめていない操作は操作 ID を保つ（サインインし直したあと照会する）
+    if (o.kind === 'account' && target === 'listUsers:') {
+      usersStopped();
+      if (state.view === 'users') { navStart(); showView('list'); }
+      state.noAutoPrompt = true;
+      needSignin(o.text, true);
+      return;
+    }
     msg(o.text, o.kind === 'forbidden' ? null : 'read', o.kind === 'checking' ? null : 'bad'); // 権限の文は残す（K-6）。読み取りの失敗は danger（E-52）、確かめ中の説明は gray（E-53 ── B3-2）
     // 管理者の画面を拒まれた（受け口の権限が現場）: 一時的な失敗と分け、導線を消し、管理者の一覧にいれば閉じる（C2-R14）
     if (o.kind === 'forbidden') denyAdmin(); // 管理者の一覧にいれば閉じる（文は上で出した拒否の文と同じ）
@@ -599,8 +614,8 @@
     for (var i = 0; i < state.aside.length; i++) {
       if (state.aside[i].sub === state.sub) {
         var a = state.aside.splice(i, 1)[0];
-        if (!(a.kind === 'save' || a.kind === 'register' || a.kind === 'correct' || a.kind === 'edit' || a.kind === 'restore' || a.kind === 'resolve' || isRetireKind(a.kind) || L.isS4Kind(a.kind))) { i--; continue; } // 知らない種類は保存に倒さず落とす（C0 3-2）
-        state.pending = { kind: a.kind, sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, flagId: a.flagId || null, fabricId: L.isS4Kind(a.kind) ? a.fabricId || null : null, labelFabricId: a.labelFabricId || a.fabricId || null, labelStyle: a.labelStyle || null, labelTail: a.labelTail, label: a.label || null, version: isRetireKind(a.kind) && typeof a.version === 'number' ? a.version : null, mode: a.kind === 'retire' ? a.mode || null : null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore }; // 廃棄・取消・戻しは送ったときの更新番号と mode も（結果の照らしに使う ── 段 4 の補遺 第2部 §29.1）
+        if (!(a.kind === 'save' || a.kind === 'register' || a.kind === 'correct' || a.kind === 'edit' || a.kind === 'restore' || a.kind === 'resolve' || isRetireKind(a.kind) || L.isS4Kind(a.kind) || L.isUserKind(a.kind))) { i--; continue; } // 知らない種類は保存に倒さず落とす（C0 3-2）
+        state.pending = { kind: a.kind, sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, flagId: a.flagId || null, fabricId: L.isS4Kind(a.kind) ? a.fabricId || null : null, labelFabricId: a.labelFabricId || a.fabricId || null, labelStyle: a.labelStyle || null, labelTail: a.labelTail, label: L.isUserKind(a.kind) ? null : a.label || null, version: isRetireKind(a.kind) && typeof a.version === 'number' ? a.version : null, mode: a.kind === 'retire' ? a.mode || null : null, userId: L.isUserKind(a.kind) ? a.userId || null : null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore }; // 廃棄・取消・戻しは送ったときの更新番号と mode も（結果の照らしに使う ── 段 4 の補遺 第2部 §29.1）
         return true;
       }
     }
@@ -620,7 +635,7 @@
   // 本人が替わったとき: 前の本人の画面・入力・結果・帯・「詳しく」をまとめて消し、前の本人には操作 ID だけを残す（AC-U-S-4）
   function switchPerson() {
     // 前の本人に残すのは、受け口へ送り始めた保存だけ。送りを待っていただけの保存は送っていないので、照会へ回さない（第2巡 R2-1）
-    if (state.pending && state.pending.transmitted !== false) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId, kind: state.pending.kind, label: state.pending.label || null, rollId: state.pending.rollId || null, flagId: state.pending.flagId || null, fabricId: state.pending.fabricId || null, labelFabricId: state.pending.labelFabricId || state.pending.fabricId || null, labelStyle: state.pending.labelStyle || null, labelTail: state.pending.labelTail, version: typeof state.pending.version === 'number' ? state.pending.version : null, mode: state.pending.mode || null, fromStore: !!state.pending.fromStore }); // 残すのは操作 ID と、どのロールかの名前だけ（本文は残さない ── AC-U-W-15。補遺 §2.3 の 3・AC-U-S-4 ── Codex 第2巡 R2-2）
+    if (state.pending && state.pending.transmitted !== false) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId, kind: state.pending.kind, label: L.isUserKind(state.pending.kind) ? null : state.pending.label || null, rollId: state.pending.rollId || null, flagId: state.pending.flagId || null, fabricId: state.pending.fabricId || null, labelFabricId: state.pending.labelFabricId || state.pending.fabricId || null, labelStyle: state.pending.labelStyle || null, labelTail: state.pending.labelTail, version: typeof state.pending.version === 'number' ? state.pending.version : null, mode: state.pending.mode || null, userId: state.pending.userId || null, fromStore: !!state.pending.fromStore }); // 残すのは操作 ID と、どのロールかの名前だけ（本文は残さない ── AC-U-W-15。補遺 §2.3 の 3・AC-U-S-4 ── Codex 第2巡 R2-2）
     state.pending = null;
     state.notices = []; state.afterSave = null; // 前の本人の知らせ・戻り先を残さない（AC-U-S-4）
     state.listShown = null; state.fabricShown = null; // 前の本人が出していた一覧・生地詳細の中身を、印を立てたときの描き直しに使わない（AC-U-C-1）
@@ -638,6 +653,7 @@
     state.retire = null; state.dw = freshDw(); clear($('dw-list')); show('to-deletewait', false); // 前の本人の廃棄・取消・戻しの入力と削除待ちの一覧を残さない（段 4 の補遺 第2部 §29.1）
     state.flags = { seq: state.flags.seq + 1, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }; // 前の本人の印の一覧を残さない
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 前の本人の生地マスタ・写真の途中・読んだ写真を残さない（段 4）
+    state.users = freshUsers(); closeUserForm(); clear($('users-list')); show('to-users', false); // 前の本人の利用者の一覧と入れた値を残さない（段 4 の補遺 第3部 §40 の ③）
     state.photo = freshPhoto();
     photoCache = {}; photoSlots = {}; photoQueue = []; photoBusy = null;
     unseeList(); // 前の本人の一覧の行の見張りを外す（§8.3a ── 往復 tg-photospeed 第1巡 PS1-4）
@@ -707,8 +723,9 @@
         : p.kind === 'save' ? '保存は送る前に止めました（サインインし直したため）。もう一度「保存」を押してください'
         : p.kind === 'restore' ? '復元は送る前に止めました（サインインし直したため）。もう一度、履歴の「この変更の前へ戻す」から操作してください' // 復元の入力は画面を閉じると閉じる（clearHistory）
         : p.kind === 'resolve' ? '印の確認は送る前に止めました（サインインし直したため）。もう一度、印の「確認済みにする」から操作してください' // 管理者の画面を開き直すと印の入力は閉じる（clearAdmin）
+        : L.isUserKind(p.kind) ? L.writeNoun(p.kind) + 'は送る前に止めました（サインインし直したため）。入れた値は消えています。もう一度、利用者の画面から操作してください' // 利用者の画面はサインインし直すと閉じ、入れた値も消える（§40 の ②）
         : L.writeNoun(p.kind) + 'は送る前に止めました（サインインし直したため）。入力は残っています。もう一度送ってください');
-      if (p.kind === 'resolve' || L.isS4Kind(p.kind)) state.resultKind = 'op'; // 印の確認・生地マスタ・写真の止めた文は移ると消す（K-8）
+      if (p.kind === 'resolve' || L.isS4Kind(p.kind) || L.isUserKind(p.kind)) state.resultKind = 'op'; // 印の確認・生地マスタ・写真の止めた文は移ると消す（K-8）
       if (p.kind === 'correct' || p.kind === 'edit') { var ke = rollEditOf(p.rollId); if (ke) ke.keeps[p.kind === 'correct' ? 'initial' : 'info'] = true; }
     } else if (p) { p.inflight = false; if (p.phase === 'sending') p.phase = 'unknown'; } // 保存の返事は捨てた。結果は、通ったあと元の ID で照会して決める
     if (state.view !== 'signin') state.resumeView = state.view; // 戻る先（下書きはロールごとに残っている）
@@ -836,6 +853,7 @@
       if (fabrics.length === 0 && !fromMemo) msg('生地がありません', 'read');
       show('to-admin', state.adminAllowed);
       show('to-master', state.adminAllowed); // 生地マスタ（段 4 ── 管理者だけ）
+      show('to-users', state.adminAllowed); // 利用者（段 4 の補遺 第3部 §38 ── 管理者だけ）
       show('to-deletewait', state.adminAllowed); // 削除待ち（段 4 の補遺 第2部 §31 の 5 ── 管理者だけ）
       showView('list');
       applySearch();
@@ -1479,6 +1497,7 @@
     if (p && p.kind === 'restore') return { rollId: p.rollId || null, targetHistoryId: p.payload && typeof p.payload.targetHistoryId === 'string' ? p.payload.targetHistoryId : null };
     if (p && p.kind === 'resolve') return { flagId: p.flagId || null };
     if (p && isRetireKind(p.kind)) return { rollId: p.rollId || null, version: typeof p.version === 'number' ? p.version : null, mode: p.kind === 'retire' ? p.mode || null : null }; // 送ったときの更新番号＋1 と mode の組で照らす（§25.1・§29.1）
+    if (p && L.isUserKind(p.kind)) return { userId: p.userId || null }; // 直すは送った相手と照らす（足すは相手が無い ── 結果の形だけ）
     if (p && p.kind === 'fabricRegister') return { fabricCode: p.fabricCode || null };
     if (p && L.isS4Kind(p.kind)) return { fabricId: p.fabricId || null, photoId: p.photoId || null, swapPhotoId: p.swapPhotoId || null };
     if (!p || p.kind !== 'register') return null;
@@ -1514,7 +1533,7 @@
     if (f.keep) {
       p.phase = f.keep;
       // 前の本人から戻した保存（操作 ID だけ）は、本文が無いので送り直せない。届いていないと分かったので、入れ直してもらう（AC-U-Q-3 第4版）
-      if (f.keep === 'resendable' && !p.payload) { state.pending = null; text = p.kind === 'register' ? L.TEXT.registerNotReceivedNoBody : p.kind === 'save' ? L.TEXT.notReceivedNoBody : p.kind === 'restore' || p.kind === 'resolve' || isRetireKind(p.kind) ? L.TEXT.asideNotReceivedNoBody : p.kind === 'photoAdd' || p.kind === 'photoReplace' ? L.PHOTO_NO_BODY_TEXT : L.isS4Kind(p.kind) ? L.TEXT.asideNotReceivedNoBody : L.TEXT.editNotReceivedNoBody; } // 写真は本文が手元に無いときだけ選び直しを案内する（段 4 の補遺 §7）
+      if (f.keep === 'resendable' && !p.payload) { state.pending = null; text = p.kind === 'register' ? L.TEXT.registerNotReceivedNoBody : p.kind === 'save' ? L.TEXT.notReceivedNoBody : p.kind === 'restore' || p.kind === 'resolve' || isRetireKind(p.kind) ? L.TEXT.asideNotReceivedNoBody : p.kind === 'photoAdd' || p.kind === 'photoReplace' ? L.PHOTO_NO_BODY_TEXT : L.isS4Kind(p.kind) || L.isUserKind(p.kind) ? L.TEXT.asideNotReceivedNoBody : L.TEXT.editNotReceivedNoBody; } // 写真は本文が手元に無いときだけ選び直しを案内する（段 4 の補遺 §7）
     } else {
       state.pending = null;
     }
@@ -1525,6 +1544,7 @@
     if (p.kind === 'register') { applyRegisterOutcome(p, o, r, f, text); return; }
     if (p.kind === 'resolve') { applyResolveOutcome(p, o, r, f, text); return; }
     if (L.isS4Kind(p.kind)) { applyS4Outcome(p, o, r, f, text); return; } // 生地マスタと写真（段 4）
+    if (L.isUserKind(p.kind)) { applyUserOutcome(p, o, r, f, text); return; } // 利用者の管理（段 4 の補遺 第3部 §40・§40.1）
     var sr0 = p.rollId ? savedRoll(r, p.rollId) : null;
     if (sr0) linkRoll(sr0.roll, p.rollId);
     var laterR = p.rollId ? laterRollRead(p.rollId, r.serial) : null; // 保存より後に送った読み取りで読んだ同じロール（表示・控えのうち後の方）。控えを捨てる前に取る（S4BUI3-R2-1）
@@ -2721,6 +2741,199 @@
     renderAll();
   }
 
+  // ---- 利用者の管理（段 4 の補遺 第3部 §38・§40・§40.1 ── 管理者だけ）----
+  // 入れた値は画面のメモリーの中の入力欄だけに持つ（端末に残さない）。消すのは §40 の「消す」の答え・画面を離れたとき・管理者の導線が止まったとき・本人の交代
+  function freshUsers() { return { items: [], checkingAdds: 0, epoch: undefined, form: null, stale: false }; }
+  function usersLocked() { return editLocked() || !!state.pending || busySaving() || !state.adminAllowed; }
+  function closeUserForm() {
+    state.users.form = null;
+    // 入れた値を消すときは、結果を待つ利用者の操作の本文と名前も手放す（照会に要る操作 ID・本人・種類・対象は残す ── §40 の ①〜③・§40.1。
+    // 届いていなければ、本文が無いときの文で入れ直してもらう ── Codex tg-s4d-build 第1巡 S4D-B1-3）
+    var p = state.pending;
+    if (p && L.isUserKind(p.kind)) { p.payload = null; p.label = null; }
+    ['uf-email', 'uf-name'].forEach(function (id) { $(id).value = ''; });
+    $('uf-role').value = ''; $('uf-active').value = 'true';
+  }
+  // 管理者の導線が止まった（§40.1 の ①②）: 利用者のボタン・一覧・入れた値を消す。結果を確かめていない利用者の操作があれば、元の操作 ID で照会する（③）
+  function usersStopped() {
+    show('to-users', false);
+    state.users = freshUsers();
+    closeUserForm();
+    clear($('users-list'));
+    var p = state.pending;
+    if (p && L.isUserKind(p.kind)) afterRender(function () { if (state.pending === p && !p.inflight && p.phase !== 'sending' && canAct()) checkResult(); });
+  }
+  function openUsers() {
+    if (!canAct() || !moveOk('users')) return Promise.resolve(false);
+    return readUsers();
+  }
+  function readUsers() {
+    if (!canAct()) return Promise.resolve(false);
+    if (!state.adminAllowed) { msg(L.TEXT.forbidden); renderAll(); return Promise.resolve(false); } // 管理者の操作を拒まれたあとは送らない（生地マスタと同じ）
+    var w = state.usersWrite;
+    return navRead({ kind: 'listUsers' }, function (r) {
+      if (!state.adminAllowed) { msg(L.TEXT.forbidden); return false; }
+      var d = dataOf(r);
+      if (!L.usersDataComplete(d)) { readFailed(L.readOutcome('unexpected')); return false; }
+      var u = state.users;
+      u.items = d.users;
+      u.checkingAdds = d.checkingAdds;
+      u.epoch = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined; // 世代は全体の状態が通常のときだけ返る（§38）。無ければ送れない
+      if (w === state.usersWrite) u.stale = false; // 書き込みのあとに送った読み取り: 新しい値
+      // 直す欄を開いていて、その行が変わった・消えた・確認中になった: 前の値の組で送らないよう閉じる（入れた値は消す）
+      var fm = u.form;
+      if (fm && fm.mode === 'edit') {
+        var now = d.users.filter(function (x) { return x.userId === fm.userId; })[0];
+        if (!now || !L.userRowEditable(now) || ['email', 'displayName', 'role', 'active', 'signedIn', 'self'].some(function (k) { return now[k] !== fm.row[k]; })) { closeUserForm(); resultAs('op', '読み直した値が変わったので、直す欄を閉じました'); }
+      }
+      showView('users');
+      renderUsers();
+    });
+  }
+  function renderUsers() {
+    var u = state.users;
+    var ul = $('users-list');
+    clear(ul);
+    var lock = usersLocked();
+    var rowLock = lock || u.stale === true || typeof u.epoch !== 'number'; // 書き込みのあとの読み直しができていない: 前の値の組で直さない ／ 世代が無ければ直す欄を開かない（AC-U-US-2）
+    u.items.forEach(function (x) {
+      var li = document.createElement('li');
+      var t = document.createElement('div');
+      t.style.padding = '6px 10px';
+      t.textContent = L.userRowText(x);
+      li.appendChild(t);
+      if (L.userRowEditable(x)) li.appendChild(actButton('直す', 'edit', function () { openUserEdit(x); }, rowLock));
+      ul.appendChild(li);
+    });
+    var ca = L.checkingAddsText(u.checkingAdds);
+    setText('users-checking', ca);
+    show('users-checking', ca !== '');
+    var note = !state.adminAllowed ? L.TEXT.forbidden : u.stale === true ? (state.navLoading && state.navTarget === 'listUsers:' ? '読み直しています…' : STALE_TEXT) : u.items.length === 0 ? '利用者がいません' : typeof u.epoch !== 'number' ? '確かめの要る操作が先です。いまは足す・直すができません' : '';
+    setText('users-note', note);
+    show('users-note', note !== '');
+    $('users-new').disabled = lock || typeof u.epoch !== 'number';
+    renderUserForm();
+  }
+  function openUserAdd() {
+    if (usersLocked() || state.view !== 'users') return;
+    closeUserForm();
+    state.users.form = { mode: 'add', userId: null, row: null, problems: [] };
+    renderAll();
+  }
+  function openUserEdit(row) {
+    var u = state.users;
+    if (usersLocked() || u.stale === true || !L.userRowEditable(row)) return;
+    closeUserForm();
+    u.form = { mode: 'edit', userId: row.userId, row: row, problems: [] };
+    $('uf-email').value = row.email; $('uf-name').value = row.displayName; $('uf-role').value = row.role; $('uf-active').value = row.active ? 'true' : 'false';
+    renderAll();
+  }
+  function renderUserForm() {
+    var u = state.users, fm = u.form;
+    var on = !!fm && state.view === 'users';
+    var opening = on && $('users-form').hidden;
+    show('users-form', on);
+    if (opening) afterRender(function () { var el = $('users-form'); if (!el.hidden && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' }); });
+    if (!on) return;
+    var add = fm.mode === 'add';
+    var self = !add && fm.row.self === true;
+    var mailOn = add || (fm.row.signedIn === false && !self);
+    var pend = !!state.pending && L.isUserKind(state.pending.kind);
+    setText('uf-title', add ? '利用者を足す' : fm.row.displayName + 'さんを直す');
+    show('uf-email-row', mailOn);
+    setText('uf-email-fixed', !add && !mailOn ? 'メール ' + fm.row.email + (self ? '' : '（サインイン済みの人のメールは直せません）') : '');
+    show('uf-email-fixed', !add && !mailOn);
+    show('uf-role-row', !self); // 自分の行は表示名だけ（C0 7-5 A）
+    show('uf-active-row', !add && !self);
+    setText('uf-self', self ? '自分の役割と利用可否は、ほかの管理者が変えます' : ''); // C0 7-5 A
+    show('uf-self', self);
+    ['uf-email', 'uf-name', 'uf-role', 'uf-active'].forEach(function (id) { $(id).disabled = pend; });
+    var probs = fm.problems || [];
+    setText('uf-problems', probs.join('\n'));
+    show('uf-problems', probs.length > 0);
+    $('uf-send').disabled = usersLocked() || typeof u.epoch !== 'number' || (!add && u.stale === true);
+    $('uf-cancel').disabled = pend;
+  }
+  function userInputs() { return { email: textOf($('uf-email').value), displayName: textOf($('uf-name').value), role: textOf($('uf-role').value), active: $('uf-active').value === 'true' }; }
+  function sendUser() {
+    var u = state.users, fm = u.form;
+    if (!fm || usersLocked() || (fm.mode === 'edit' && u.stale === true)) return;
+    var add = fm.mode === 'add';
+    var form = userInputs();
+    var probs = L.userFormProblems(form, fm.mode, fm.row);
+    var changes = null;
+    if (!add && probs.length === 0) { changes = L.userEditChanges(fm.row, form); if (Object.keys(changes).length === 0) probs.push('変わったところがありません'); }
+    if (probs.length === 0 && typeof u.epoch !== 'number') probs.push('いまは保存できません（確かめの要る操作が先です）');
+    fm.problems = probs;
+    if (probs.length > 0) { renderUserForm(); return; }
+    var c = add ? null : L.userConfirmText(fm.row.displayName, changes); // 無効にする・役割を変えるときだけ確かめる（C0 7-6 A）
+    if (c !== null && !window.confirm(c)) return;
+    var operationId = L.newOperationId(u.epoch, Date.now(), randomBytes());
+    var payload = add ? L.userAddPayload(operationId, form) : L.userEditPayload(operationId, fm.row, changes);
+    state.pending = { kind: add ? 'userAdd' : 'userEdit', sub: state.sub, operationId: operationId, payload: payload, rollId: null, flagId: null, fabricId: null, userId: add ? null : fm.userId,
+      label: add ? payload.displayName : fm.row.displayName, labelStyle: null, labelTail: '', phase: 'sending', sends: 0, seq: 0, inflight: false, transmitted: false };
+    result('');
+    sendSave();
+  }
+  // 利用者の操作の結果（§40 の表 ── 管理者として通っている間 ／ §40.1 ── 管理者の導線を止めている間）
+  function applyUserOutcome(p, o, r, f, text) {
+    var u = state.users;
+    var decided = state.pending !== p;
+    var code = failedCode(r);
+    var rcode = r.transport === 'response' ? codeOf(r) : undefined;
+    // §40.1: 今の本人への直接の FORBIDDEN_ROLE は確定した失敗と出さない。管理者の導線を止め（入れた値も消す）、元の操作 ID で照会する
+    if (!o.viaQuery && rcode === 'FORBIDDEN_ROLE') {
+      stopAdmin(); // usersStopped が照会を始める（送っている途中でなければ）。利用者の画面にいれば一覧へ移る（移りで消える文より後に出す）
+      resultAs('op', L.USER_FORBIDDEN_TEXT);
+      markBad();
+      msg('');
+      renderAll();
+      return;
+    }
+    // §40.1: 管理者の導線を止めている間の照会の答え。一覧の読み直し・入れた値の戻し・送り直しはしない（S4D-R2-4）
+    if (o.viaQuery && !isAdminNow()) {
+      var t = L.userStoppedQuery(p.kind, rcode, dataOf(r), expectOf(p));
+      if (t) {
+        state.pending = null; // 操作 ID を捨てる（端末からも消す）
+        delete storeKeep[p.operationId];
+        resultAs('op', t.text);
+        if (t.bad) markBad(); else markOk();
+        msg('');
+        nextAside();
+        renderAll();
+        return;
+      }
+      resultAs('op', text); // ほかの答え: 第2部 §29.1 のまま（操作 ID を保って照会し直す・サインインし直す・知らせる）
+      markOutcome(o, p);
+      if (f.signin) { if (o.auth === 'account') state.noAutoPrompt = true; needSignin(o.text, o.auth === 'account'); } else msg('');
+      renderAll();
+      return;
+    }
+    var fm = u.form;
+    var mine = !!fm && ((p.kind === 'userAdd' && fm.mode === 'add') || (p.kind === 'userEdit' && fm.mode === 'edit' && fm.userId === p.userId)); // 開いている欄がこの操作のものか
+    if (o.outcome === 'success') {
+      text = L.userOkText(p.kind, p.label);
+      if (mine) closeUserForm(); // 足した・直した: 入れた値を消す
+    } else if (decided && o.outcome === 'failed' && L.USER_CLEAR_INPUT.indexOf(code) >= 0 && mine) closeUserForm(); // 前提が変わった失敗: 入れた値を消す（§40 の表）
+    else if (decided && (rcode === 'UNVERIFIABLE' || rcode === 'OPERATION_MISMATCH') && mine) closeUserForm(); // 結果を確かめられない・別の操作で照会を終えた: 入れた値を消す（同じ値をもう一度送らせない ── 第2部 §29.1・Codex tg-s4d-build 第1巡 S4D-B1-2）
+    resultAs('op', text);
+    markOutcome(o, p);
+    if (o.outcome === 'success') {
+      var seqNow = state.resultSeq;
+      setTimeout(function () { if (state.resultSeq === seqNow) { result(''); renderAll(); } }, SUCCESS_SHOW_MS);
+    }
+    if (f.signin) { if (o.auth === 'account') state.noAutoPrompt = true; needSignin(o.text, o.auth === 'account'); } else msg('');
+    var changed = decided && (o.outcome === 'success' || mayHaveChanged(o));
+    if (changed) { state.usersWrite += 1; u.stale = true; } // 読み直しが通るまで、前の値の組で直させない
+    var reread = changed || (decided && o.outcome === 'failed' && L.USER_REREAD.indexOf(code) >= 0);
+    if (reread && state.view === 'users' && canAct() && !f.signin) {
+      if (!state.navLoading) readUsers();
+      else state.afterNav = { fabricId: null }; // 途中の読み取りが終わったあとで読む（runAfterNav）
+    }
+    nextAside();
+    renderAll();
+  }
+
   // ---- 帯・詳しく・版の印 ----
   // 結果を確かめていない保存の帯（どの画面でも出す ── AC-U-W-8・AC-U-Q-6〜Q-8・AC-U-Q-12）
   function renderPendingBar() {
@@ -2748,7 +2961,7 @@
   function renderFooter() {
     setText('version', '画面 ' + L.UI_VERSION + '　受け口 ' + (state.last.v || '─'));
   }
-  function renderAll() { renderTopbar(); refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); fitDock(); }
+  function renderAll() { renderTopbar(); refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'users') renderUsers(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); fitDock(); }
 
   // 失敗と決まった保存の知らせ（C-2 の 1-2）。そのロールを開くまで残す。どの保存かは、受け口がサインインを通している間だけ出す
   function renderNotice() {
@@ -2805,9 +3018,12 @@
     if (isRetireKind(a.kind)) return typeof a.rollId === 'string' && a.rollId !== '' && typeof a.version === 'number' && isFinite(a.version) && Math.floor(a.version) === a.version && a.version >= 0 && (a.kind === 'unretire' || Object.prototype.hasOwnProperty.call(L.RETIRE_MODES, a.mode)); // ロール ID・送ったときの更新番号・廃棄か取消か（§29.1）
     if (a.kind === 'fabricRegister') return true; // 登録は生地 ID が決まる前（対象は結果で分かる）
     if (L.isS4Kind(a.kind)) return typeof a.fabricId === 'string' && a.fabricId !== ''; // 段 4 の 7 つは生地を対象に（段 4 の補遺 §7）
+    if (a.kind === 'userAdd') return true; // 足すは相手の ID が決まる前
+    if (a.kind === 'userEdit') return typeof a.userId === 'string' && a.userId !== ''; // 直すは相手の利用者 ID（段 4 の補遺 第3部 §40）
     return true;
   }
-  function storeItem(a) { var o = { sub: a.sub, operationId: a.operationId, kind: a.kind, label: a.label || null, rollId: a.rollId || null }; if (a.kind === 'resolve') o.flagId = a.flagId || null; if (L.isS4Kind(a.kind)) o.fabricId = a.fabricId || null; if (isRetireKind(a.kind)) { o.version = typeof a.version === 'number' ? a.version : null; if (a.kind === 'retire') o.mode = a.mode || null; } return o; } // 廃棄・取消・戻しは更新番号と mode だけを足す（理由の文は残さない ── §29.1） // 本文（写真の画像を含む）は残さない
+  function storeItem(a) { if (L.isUserKind(a.kind)) return { sub: a.sub, operationId: a.operationId, kind: a.kind, label: null, rollId: null, userId: a.kind === 'userEdit' ? a.userId || null : null }; // 利用者は操作 ID・本人・種類・対象だけ（名前も残さない ── §40）
+    var o = { sub: a.sub, operationId: a.operationId, kind: a.kind, label: a.label || null, rollId: a.rollId || null }; if (a.kind === 'resolve') o.flagId = a.flagId || null; if (L.isS4Kind(a.kind)) o.fabricId = a.fabricId || null; if (isRetireKind(a.kind)) { o.version = typeof a.version === 'number' ? a.version : null; if (a.kind === 'retire') o.mode = a.mode || null; } return o; } // 廃棄・取消・戻しは更新番号と mode だけを足す（理由の文は残さない ── §29.1） // 本文（写真の画像を含む）は残さない
   function storeHas(st, id) { try { return st.getItem(STORE_PREFIX + id) !== null; } catch (e) { return null; } } // 読めなければ null
   function storeSync() {
     var st = storage();
@@ -2866,7 +3082,7 @@
       if (storeDone[a.operationId] || (state.pending && state.pending.operationId === a.operationId)) return; // このページが手放した・いま待っている
       if (state.aside.some(function (x) { return x.operationId === a.operationId; })) return;
       storeTracked[a.operationId] = 'loaded'; // 読んだ項目は書き戻さず、このページが照会して結果が決まったら消す
-      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: a.kind, label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, flagId: typeof a.flagId === 'string' ? a.flagId : null, fabricId: typeof a.fabricId === 'string' ? a.fabricId : null, version: isRetireKind(a.kind) ? a.version : null, mode: a.kind === 'retire' ? a.mode : null, fromStore: true });
+      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: a.kind, label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, flagId: typeof a.flagId === 'string' ? a.flagId : null, fabricId: typeof a.fabricId === 'string' ? a.fabricId : null, version: isRetireKind(a.kind) ? a.version : null, mode: a.kind === 'retire' ? a.mode : null, userId: typeof a.userId === 'string' ? a.userId : null, fromStore: true });
     });
   }
 
@@ -4005,6 +4221,13 @@
     $('admin-back').addEventListener('click', function () { loadList(); });
     // 段 4: 生地マスタと写真
     $('to-master').addEventListener('click', function () { openMaster(); });
+    // 利用者の管理（段 4 の補遺 第3部）
+    $('to-users').addEventListener('click', function () { openUsers(); });
+    $('users-back').addEventListener('click', function () { loadList(); });
+    $('users-reload').addEventListener('click', function () { if (canAct() && !state.navLoading) readUsers(); });
+    $('users-new').addEventListener('click', openUserAdd);
+    $('uf-cancel').addEventListener('click', function () { if (state.pending && L.isUserKind(state.pending.kind)) return; closeUserForm(); renderAll(); });
+    $('uf-send').addEventListener('click', sendUser);
     $('master-back').addEventListener('click', function () { loadList(); });
     $('master-reload').addEventListener('click', function () { if (canAct() && !state.navLoading) readMaster(); });
     $('master-new').addEventListener('click', openRegisterForm);
