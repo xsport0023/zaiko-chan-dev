@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s4d-2'; // 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s5-1'; // 計画 zc-2026-12-s5 の C2（QR の読み取り・ラベルの印刷・QR の表示）。前は ui-s4d-2: 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -1158,6 +1158,7 @@
   /** 履歴の返事が画面に出せる形か（items が並び）。 */
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
   var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', edit_user: '利用者の変更', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み',
+    mark_labels_printed: 'ラベルの印刷済みの印', // 段 5
     register_fabric: '生地の登録', edit_fabric: '生地の変更', retire_fabric: '生地の廃止', unretire_fabric: '廃止の取り消し', add_photo: '写真の登録', replace_photo: '写真の差し替え', delete_photo: '写真の削除', restore_photo: '写真の戻し' };
 
   // ---- 復元・要確認の印（段 3 の補遺 §8.1〜§8.4・§10） ----
@@ -1379,6 +1380,82 @@
     var failed = d.failed.concat(S4_TAIL);
     WRITE_KINDS[k] = { valid: d.valid, failed: failed, failedText: textsFor(failed, d.over), ok: d.ok, unknown: d.noun + 'ができたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: d.noun + 'ができませんでした', noun: d.noun };
   });
+
+  // ---- ラベルの印刷済みの印（段 5 の補遺 §5・§6.3 ── 管理者だけ）----
+  // 確定した失敗の符号（受け口 06_ops.gs の ZC_FAILED_CODES_.mark_labels_printed と STOPPED_NO_EFFECT）。
+  // ★ FORBIDDEN_ROLE は入れない（利用者の管理と同じ ── 管理者の導線を止めて、元の操作 ID で照会する）
+  var MARK_FAILED = ['NOT_FOUND', 'DATA_CONFLICT', 'LABEL_NOT_ELIGIBLE', 'TOO_LARGE', 'STOPPED_NO_EFFECT'];
+  var MARK_BY_ROLL = ['NOT_FOUND', 'DATA_CONFLICT', 'LABEL_NOT_ELIGIBLE']; // 当たったロールの選びを外す失敗
+  var MARK_TEXT = {
+    rollsChanged: 'これらのロールは状態が変わりました。外してからもう一度押してください',
+    rollsUnknown: '状態が変わったロールがあり、今回の印は付きませんでした。一覧を読み直して確かめます',
+    rollsNone: '状態が変わったロールを見つけられませんでした。もう一度「刷れた」を押してください。続くときは、一部の印を外して試してください',
+    tooLarge: '本数を減らしてください',
+    stopped: '途中で止まり、今回の印は付きませんでした。もう一度「刷れた」を押してください',
+    failed: '印を付けられませんでした。もう一度「刷れた」を押してください',
+    notAccepted: 'ラベルは刷れています。今回の印は、まだ記録されていません。少し待ってから、もう一度「刷れた」を押してください',
+    notAcceptedClosed: 'ラベルは刷れています。今回の印は、まだ記録されていません', // 選びが全部外れて確かめを閉じたあと（次の操作の案内を除いた文）
+    unverifiable: '今回の印が付いたか確かめられませんでした。一覧の印刷の日時を見てください。刷った日時になっていないロール（刷り直しで、前の日時のままのものも）は、選び直してください',
+    // 表 甲（管理者でない）
+    stoppedDone: 'ラベルの印は付いていました',
+    stoppedLost: 'ラベルの印の結果を確かめられませんでした（管理者に連絡）',
+    stoppedFailed: '今回のラベルの印は付きませんでした',
+    stoppedNone: '確かめた時点では、ラベルの印は届いていませんでした',
+    // 表 乙（管理者で、選びと本文が無い）
+    restoredFailed: '今回のラベルの印は付きませんでした。一覧で選び直してください',
+    restoredNone: '確かめた時点では、今回の印の記録がありません。一覧の印刷の日時を見て、刷った日時になっていないロール（刷り直しで、前の日時のままのものも）を選び直してください',
+  };
+  // 結果の形（受け口 21_label.gs）: rollIds が、送ったものと数・中身・順とも同じ
+  function validMarkResult(r, e) {
+    var want = exp(e).rollIds;
+    return okResult(r) && keysAre(r, ['code', 'rollIds', 'printedAt']) && str(r.printedAt) && Array.isArray(r.rollIds) && Array.isArray(want) && want.length > 0 &&
+      r.rollIds.length === want.length && want.every(function (id, i) { return r.rollIds[i] === id; });
+  }
+  WRITE_KINDS.markLabels = { valid: validMarkResult, failed: MARK_FAILED, failedText: { NOT_FOUND: MARK_TEXT.rollsUnknown, DATA_CONFLICT: MARK_TEXT.rollsUnknown, LABEL_NOT_ELIGIBLE: MARK_TEXT.rollsUnknown, TOO_LARGE: MARK_TEXT.tooLarge, STOPPED_NO_EFFECT: MARK_TEXT.stopped },
+    ok: 'ラベルを印刷済みにしました', unknown: 'ラベルの印が付いたかどうか分かりません。「結果を確かめる」を押してください', failedDefault: MARK_TEXT.failed, noun: 'ラベルの印刷済みの印' };
+  /**
+   * 印の答えの扱い（補遺 §6.3 の「判じ方の順」の 0 と 2〜4。1（別の人）は app.js ── 別の人の操作は、ここへ来ない）。
+   * x: { query（照会の答えか）, code, data, sent（送った rollIds）, o（saveOutcome・queryOutcome の結果。resent を足したもの）, admin（いま管理者か）, body（選びと本文が在るか）}
+   * 返す: { way, text, bad, keep（操作 ID を持ち続けるか）, storeKeep（手放すが端末の記録は残す）, queryNow（すぐ照会する）, closedText（選びが全部外れて確かめを閉じたあとの文）, byRoll・rollIds（当たったロール）}
+   *  way: signin（入り直して照会）・stopAdmin（管理者の導線を止めて照会）・stopped（表 甲で決まった）・restored（表 乙で決まった）・
+   *       success・failed・notAccepted・unverifiable・resendable（同じ操作 ID で送り直せる）・ask（照会へ・もう一度照会）
+   */
+  function markDecision(x) {
+    var o = x.o, code = x.code, data = x.data && typeof x.data === 'object' ? x.data : {};
+    var out = function (way, text, bad, more) { var r = { way: way, text: text, bad: !!bad, keep: way === 'signin' || way === 'stopAdmin' || way === 'resendable' || way === 'ask', storeKeep: false, queryNow: false, closedText: null, byRoll: false, rollIds: [] }; Object.keys(more || {}).forEach(function (k) { r[k] = more[k]; }); return r; };
+    // 0: 本人の確かめの拒否（確かめる側の不調は含まない ── next が signin にならない）
+    if (o.next === 'signin') return out('signin', o.text);
+    // 照会の「届いていない」で手放すとき: 受付の窓を過ぎた（STALE_OPERATION）ときだけ、端末の記録も消す（元の要求があとから届くことがある）
+    var late = code === 'NOT_RECEIVED' && !(data.resendable === false && data.reason === 'STALE_OPERATION');
+    // 2: 管理者でない → 表 甲
+    if (!x.admin) {
+      if (o.outcome === 'success') return out('stopped', MARK_TEXT.stoppedDone);
+      if (code === (x.query ? 'DONE' : 'OK')) return out('stopped', MARK_TEXT.stoppedLost, true);
+      if (o.outcome === 'failed') return out('stopped', MARK_TEXT.stoppedFailed, true);
+      if (code === 'NOT_RECEIVED') return out('stopped', MARK_TEXT.stoppedNone, true);
+      if (o.outcome === 'unverifiable' || o.outcome === 'mismatch') return out('stopped', o.text, true);
+      return out('ask', o.text, false, { queryNow: !x.query }); // 初送・再送のほかの答え: 操作 ID を持ったまま照会する
+    }
+    if (!x.query && code === 'FORBIDDEN_ROLE') return out('stopAdmin', o.text);
+    if (o.outcome === 'success') return out('success', x.sent.length + '本を印刷済みにしました');
+    if (o.outcome === 'unverifiable' || o.outcome === 'mismatch') return out('unverifiable', MARK_TEXT.unverifiable + (data.adminNotified === true ? '（' + T.unverifiableNotified + '）' : ''), true);
+    // 3: 選びと本文が無い（照会の答えだけ）→ 表 乙
+    if (!x.body) {
+      if (o.outcome === 'failed') return out('restored', MARK_TEXT.restoredFailed, true);
+      if (code === 'NOT_RECEIVED') return out('restored', MARK_TEXT.restoredNone, true, { storeKeep: late });
+      return out('ask', o.text);
+    }
+    // 4: 分かれ方の表
+    if (o.outcome === 'failed') {
+      var fc = code === 'FAILED' ? data.result.code : code;
+      var byRoll = has(MARK_BY_ROLL, fc);
+      var hit = byRoll && Array.isArray(data.rollIds) ? x.sent.filter(function (id) { return data.rollIds.indexOf(id) >= 0; }) : [];
+      return out('failed', o.text, true, { byRoll: byRoll, rollIds: hit, closedText: MARK_TEXT.restoredFailed });
+    }
+    if (o.next === 'resendSame') return out('resendable', o.text);
+    if (o.outcome === 'notAccepted' && o.resent !== true) return out('notAccepted', MARK_TEXT.notAccepted + '（' + o.text + '）', true, { storeKeep: late, closedText: MARK_TEXT.notAcceptedClosed + '（' + o.text + '）' });
+    return out('ask', o.text); // 照会へ・もう一度照会（送り直しが受け付けられなかったときも ── 1 回目の結果は決まっていない）
+  }
 
   // ---- 利用者の管理（段 4 の補遺 第3部 §35・§38・§40・§40.1 ── 管理者だけ）----
   var USER_ROLE_TEXT = { admin: '管理者', field: '現場' };
@@ -1885,7 +1962,7 @@
     intakeLeaveText: intakeLeaveText, historyParts: historyParts,
     // 段 4 の補遺 第2部（廃棄・取消・戻しと削除待ちの一覧）
     RETIRE_FAILED: RETIRE_FAILED, UNRETIRE_FAILED: UNRETIRE_FAILED, RETIRE_FAILED_TEXT: RETIRE_FAILED_TEXT, UNRETIRE_FAILED_TEXT: UNRETIRE_FAILED_TEXT, RETIRE_MODES: RETIRE_MODES,
-    validRetireResult: validRetireResult, validUnretireResult: validUnretireResult, retireForm: retireForm, retireReasonLabel: retireReasonLabel, retireReasonOk: retireReasonOk,
+    validRetireResult: validRetireResult, validUnretireResult: validUnretireResult, MARK_FAILED: MARK_FAILED, MARK_TEXT: MARK_TEXT, markDecision: markDecision, retireForm: retireForm, retireReasonLabel: retireReasonLabel, retireReasonOk: retireReasonOk,
     retirePayload: retirePayload, retireLabel: retireLabel, rollStateText: rollStateText, whenText: whenText, retiredBlockText: retiredBlockText, deleteWaitDataValid: deleteWaitDataValid, deleteWaitLine: deleteWaitLine,
   };
 });

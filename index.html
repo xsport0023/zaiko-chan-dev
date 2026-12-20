@@ -13,6 +13,9 @@
   -->
   <script src="config.js"></script>
   <script src="logic.js"></script>
+  <script src="label.js"></script>
+  <script src="vendor/qrcode.js" defer></script>
+  <script src="vendor/jsQR.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     /* 見た目は基準 docs/design/uilook-acceptance-20261216.md 第3版（計画 zc-2026-12-uilook ── モック zaiko-chan-v0.1 の色と形）。
@@ -48,7 +51,7 @@
     main > * + * { margin-top: 12px; }
     section > * + * { margin-top: 12px; }
     .eyebrow { font-size: 12px; font-weight: 800; letter-spacing: .16em; color: var(--blue); }
-    #list-heading, #roll-title, #intake-title { font-size: 25px; font-weight: 800; letter-spacing: -.02em; line-height: 1.35; }
+    #list-heading, #roll-title, #intake-title, #scan-title, #labels-title { font-size: 25px; font-weight: 800; letter-spacing: -.02em; line-height: 1.35; }
     h2, h3 { font-size: 15px; font-weight: 800; }
     .sub, .muted { color: var(--muted); font-size: 13px; line-height: 1.55; }
     .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
@@ -180,6 +183,43 @@
     #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #users-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
     #master-list > li > [data-act="retire"] { margin-left: auto; }
 
+    /* QR の読み取り（段 5 ── モックの QR の画面の色と形） */
+    .center { text-align: center; }
+    button.wide { width: 100%; }
+    .spread { justify-content: space-between; }
+    .pair { display: flex; gap: 8px; align-items: stretch; }
+    .pair > input { flex: 1 1 auto; min-width: 0; }
+    .pair > button:not(.primary) { flex: none; }
+    .qr-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -4px; margin-right: 8px; }
+    #view-scan .card > * + *, #labels-pick > * + *, #labels-confirm > * + *, #labels-pick-dock > * + *, #labels-confirm-dock > * + *, #roll-qr > * + *, #result-qr > * + * { margin-top: 10px; }
+    .qr-frame { position: relative; height: 235px; border-radius: 14px; overflow: hidden; background: #142b4b; }
+    .qr-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .qr-guide { position: absolute; left: 50%; top: 50%; width: 145px; height: 145px; transform: translate(-50%, -50%); border: 2px dashed #8cb6fa; border-radius: 16px; }
+
+    /* ラベルの印刷の一覧（段 5） */
+    #labels-list > li, #labels-confirm-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+    label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; flex-wrap: wrap; }
+    label.check + label.check { border-top: 1px solid var(--line); }
+    input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: var(--blue); flex: none; }
+    label.check:has(input:disabled) { opacity: .6; cursor: default; }
+    #labels-start { width: auto; }
+
+    /* ラベル 1 面の図（画面の表示。印刷と同じ図形） */
+    .qr-label svg { display: block; width: 100%; max-width: 360px; height: auto; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+    .qr-label:empty { display: none; }
+
+    /* 印刷（段 5 の補遺 §7）: 印刷のときは配置の層だけを出す。1 枚が 1 ページ */
+    #print-layer { display: none; }
+    @page { size: A4; margin: 0; }
+    @media print {
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff; }
+      body > *:not(#print-layer) { display: none !important; }
+      #print-layer { display: block; }
+      #print-layer .sheet { position: relative; width: 210mm; height: 296.9mm; overflow: hidden; break-after: page; break-inside: avoid; }
+      #print-layer .sheet:last-child { break-after: auto; }
+      #print-layer .sheet > svg { position: absolute; display: block; }
+    }
+
     pre { white-space: pre-wrap; word-break: break-all; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 6px; font-size: 13px; }
     details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
     footer { color: var(--muted); font-size: 13px; }
@@ -195,6 +235,8 @@
       <button type="button" id="admin-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="master-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="users-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="scan-back" class="back" hidden>‹ 一覧</button>
+      <button type="button" id="labels-back" class="back" hidden>‹ 一覧</button>
       <button type="button" id="dw-back" class="back" hidden>‹ 一覧</button>
     </div>
     <strong id="topbar-title">在庫ちゃん</strong>
@@ -206,6 +248,16 @@
   <div id="cache-note" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result" class="msg" role="status" aria-live="polite" hidden></div>
   <div id="result-rolls" class="row" hidden></div>
+  <div id="result-qr-rolls" class="row" hidden></div>
+  <div id="result-qr" class="card" hidden>
+    <h2 id="result-qr-title"></h2>
+    <p id="result-qr-note" class="msg" role="status" aria-live="polite" hidden></p>
+    <div id="result-qr-box" class="qr-label"></div>
+    <button type="button" id="result-qr-save" class="primary" hidden>画像を保存</button>
+    <button type="button" id="result-qr-roll" hidden>ロール詳細を開く</button>
+    <button type="button" id="result-qr-again" hidden>もう一度</button>
+    <button type="button" id="result-qr-close">閉じる</button>
+  </div>
   <div id="notice" class="notice" role="alert" hidden>
     <ul id="notice-list" class="hist"></ul>
   </div>
@@ -224,7 +276,7 @@
 
   <section id="view-list" hidden>
     <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
-    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button></div>
+    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button><button type="button" id="to-labels" hidden>ラベルの印刷</button></div>
     <div>
       <p class="eyebrow">FABRIC INVENTORY</p>
       <h1 id="list-heading">生地を探す</h1>
@@ -234,6 +286,61 @@
     <div class="section-heading"><h2>生地一覧</h2><span id="list-count" class="sub"></span><button type="button" id="list-reload">読み直す</button></div>
     <ul id="fabric-list" class="list"></ul>
     <p id="list-nomatch" class="sub" hidden></p>
+    <div id="dock-list" class="dock">
+      <button type="button" id="to-scan" class="primary"><svg class="qr-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5m-8 0H3v-5m4-9h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0h3v3m-3 0v1"/></svg>QRを読む</button>
+      <p class="sub center">現物が手元にあるときはQRからロールを開けます。</p>
+    </div>
+  </section>
+
+  <!-- QR の読み取り（段 5 の補遺 §6.1・§9） -->
+  <section id="view-scan" hidden>
+    <div>
+      <p class="eyebrow">QR SCAN</p>
+      <h1 id="scan-title">ロールのQRを読む</h1>
+      <p class="sub">ロールのラベルを読み取ると、そのロールを開けます。</p>
+    </div>
+    <div id="scan-frame" class="qr-frame"><video id="scan-video" playsinline muted></video><span class="qr-guide" aria-hidden="true"></span></div>
+    <p id="scan-note" class="msg" role="status" aria-live="polite" hidden></p>
+    <div class="card">
+      <h2><label for="scan-label">ロール番号で開く</label></h2>
+      <div class="pair"><input type="text" id="scan-label" maxlength="32" placeholder="例 A01-001" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" id="scan-open">開く</button></div>
+      <p id="scan-label-note" class="msg" role="status" aria-live="polite" hidden></p>
+    </div>
+    <div id="dock-scan" class="dock">
+      <button type="button" id="scan-again" class="primary" hidden>もう一度読む</button>
+      <button type="button" id="scan-to-list" class="wide">一覧へ</button>
+    </div>
+  </section>
+
+  <!-- ラベルの一括印刷（段 5 の補遺 §6.3 ── 管理者だけ） -->
+  <section id="view-labels" hidden>
+    <div>
+      <h1 id="labels-title">ラベルの印刷</h1>
+      <p class="sub">A4・6 面のラベル用紙に、選んだロールの QR を刷ります。</p>
+    </div>
+    <div class="row"><button type="button" id="labels-reload">読み直す</button></div>
+    <p id="labels-note" class="msg" style="white-space:pre-line" role="status" aria-live="polite" hidden></p>
+    <div id="labels-pick">
+      <div class="seg" role="group" aria-label="出すロール"><label><input type="radio" id="labels-f-new" name="labels-f" checked> 未印刷だけ</label><label><input type="radio" id="labels-f-all" name="labels-f"> 印刷済みも</label></div>
+      <ul id="labels-list" class="rows"></ul>
+      <p id="labels-empty" class="sub" hidden></p>
+    </div>
+    <div id="labels-confirm" hidden>
+      <h2>刷れたロール</h2>
+      <p class="sub">刷れなかったロールの印を外してから「刷れた」を押してください。押すと、印の付いたロールを印刷済みにします。</p>
+      <ul id="labels-confirm-list" class="rows"></ul>
+    </div>
+    <div id="dock-labels" class="dock">
+      <div id="labels-pick-dock">
+        <div class="row spread"><label for="labels-start">刷り始めの面</label><select id="labels-start"><option value="1">1（左上）</option><option value="2">2（右上）</option><option value="3">3（左中）</option><option value="4">4（右中）</option><option value="5">5（左下）</option><option value="6">6（右下）</option></select><strong id="labels-count"></strong></div>
+        <p class="sub">用紙は A4・余白なし・倍率 100% で刷ってください</p>
+        <button type="button" id="labels-print" class="primary">印刷する</button>
+      </div>
+      <div id="labels-confirm-dock" hidden>
+        <button type="button" id="labels-done" class="primary">刷れた</button>
+        <button type="button" id="labels-cancel" class="wide">刷れなかった（印を付けない）</button>
+      </div>
+    </div>
   </section>
 
   <section id="view-fabric" hidden>
@@ -350,6 +457,11 @@
     <div class="card">
       <h2>ロールの情報</h2>
       <dl id="roll-fields" class="kv"></dl>
+    </div>
+    <button type="button" id="roll-qr-open" hidden>QR を出す</button>
+    <div id="roll-qr" class="card" hidden>
+      <div id="roll-qr-box" class="qr-label"></div>
+      <button type="button" id="roll-qr-save" class="primary">画像を保存</button>
     </div>
     <div id="roll-edit" class="row" hidden>
       <button type="button" id="corr-open">入荷時長さを直す</button>
@@ -523,6 +635,9 @@
 
   <footer id="version"></footer>
   </main>
+
+  <!-- 印刷の配置（段 5 の補遺 §7）: 「印刷する」を押したときだけ中身を入れ、印刷の窓が閉じたら空にする -->
+  <div id="print-layer" aria-hidden="true"></div>
 
   <script src="gauge.js"></script>
   <script src="app.js"></script>

@@ -59,6 +59,7 @@
 (function () {
   'use strict';
   var L = window.ZcLogic;
+  var Q = window.ZcLabel; // QR とラベルの部品（段 5）
   var cfg = window.ZC_CONFIG || {};
   var dev = cfg.devMarks === true && /(^|[?&])dev=1(&|$)/.test(window.location.search.slice(1));
 
@@ -108,6 +109,10 @@
     flags: { seq: 0, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }, // 要確認の印の一覧（§8.2）と、確認済みにする入力 form: { flagId, label }
     // 段 4: 生地マスタ（管理者 ── 段 4 の補遺 第1部 §8.1・§8.5）: 一覧（廃止も）・種類の選択肢・世代・入力 form: { mode: 'register'|'edit', fabricId, version, base, epoch, label, problems }
     users: freshUsers(), usersWrite: 0, // 利用者の画面（段 4 の補遺 第3部 §38）と、利用者の書き込みが変えた（かもしれない）回数
+    // 段 5: 読み取りの画面 { phase: 'starting'（カメラを求めている）| 'reading' | 'stopped', noCamera, labelNote } ／ 標準カメラから入ったときの値 { ids }（ページの中だけ）
+    scan: { phase: 'stopped', noCamera: false, labelNote: '' }, entry: null,
+    labels: freshLabels(), labelsSeq: 0, // ラベルの印刷の画面と、一覧を古くした（かもしれない）回数
+    qrStale: {}, staleRolls: {}, staleNo: 0, rollQr: null, resultQr: null, // QR を出してはいけないロール（読み直しの途中・読み直せていない）・ロール詳細で QR を開いているロール・登録の結果の QR { rollId, label, seq, phase, item }
     master: { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: 0 }, // codeSeq: 入力欄の要求の番号（開く・やめる・種類を選ぶで進め、古い詳細・記号の既定の返事を捨てる ── S4BUI-R1-5）
     afterNav: null, // 書き込みが決まったとき画面の読み取りが途中だった: その読み取りのあとで、出している画面をもう一度読む（{ fabricId } ── S4BUI-R1-7）
     // 段 4: 写真の操作の途中（action: 選んだら送る { mode: 'add'|'replace', fabricId, photoId } ／ swap: 入れ替える写真を選ぶ { fabricId, photoId }）
@@ -132,7 +137,7 @@
     return s;
   }
   function refreshResultName() { var rn = state.resultNamed; if (rn && rn.seq === state.resultSeq) setText('result', namedText(rn.text, rn.p, rn.code)); }
-  function result(s, src, code) { state.resultSeq += 1; state.rereadPrompt = null; state.resultNamed = typeof s === 'string' && ((src && s.indexOf(NAME_MARK) >= 0) || (code && s.indexOf(CODE_MARK) >= 0)) ? { text: s, p: src, code: code || null, seq: state.resultSeq } : null; setText('result', namedText(s, src, code)); show('result', !!s); clear($('result-rolls')); show('result-rolls', false); state.resultKind = null; $('result').className = 'msg'; } // 文を書き換えたら、読み直しを促す文の印と、登録で作ったロールの道も外す
+  function result(s, src, code) { state.resultSeq += 1; state.rereadPrompt = null; state.resultNamed = typeof s === 'string' && ((src && s.indexOf(NAME_MARK) >= 0) || (code && s.indexOf(CODE_MARK) >= 0)) ? { text: s, p: src, code: code || null, seq: state.resultSeq } : null; setText('result', namedText(s, src, code)); show('result', !!s); clear($('result-rolls')); show('result-rolls', false); clear($('result-qr-rolls')); show('result-qr-rolls', false); closeResultQr(); state.resultKind = null; $('result').className = 'msg'; } // 文を書き換えたら、読み直しを促す文の印と、登録で作ったロールの道も外す
   // 結果の欄の出し元（§5.1）: 'read' ＝ 読み取りの見つからない・食い違い（K-7）、'op' ＝ 生地・写真・印の操作（K-8）。どちらも移ると消す
   function resultAs(kind, s, src, code) { result(s, src, code); state.resultKind = s ? kind : null; }
   function resultBad(kind, s) { resultAs(kind, s); markBad(); } // 失敗の文（E-52）
@@ -150,6 +155,7 @@
   }
   // 人が画面を移る操作を受けた（§5.1 ── サインインの画面とサインインのあとに自動で開く画面への移りは数えない）: 移ると消す文だけを消す
   function navStart() {
+    if (state.resultKind === 'op' && markSaid()) state.labels.said.seen = true; // 出ていた印の結果を見て移った: 開き直したときに、もう一度は出さない
     if (state.resultKind === 'read' || state.resultKind === 'op') result('');
     if (state.msgKind === 'read') msg('');
   }
@@ -188,6 +194,8 @@
     if (state.view === 'fabric') return 'getFabric:' + (state.fabricId || '');
     if (state.view === 'roll') return 'getRoll:' + (state.rollId || '');
     if (state.view === 'deletewait') return 'listDeleteWait:';
+    if (state.view === 'labels') return 'listLabelRolls:';
+    if (state.view === 'scan') return 'scan';
     return null;
   }
   // 変えられないとき。保存の結果を待つ間もほかのロールは変えてよい（C-2 の 1-1）── 結果を待つロールは rollPending で別に止める（1-4）。
@@ -197,7 +205,7 @@
   function rollPending(rollId) { var p = state.pending; return !!p && p.kind !== 'register' && !!p.rollId && p.rollId === rollId; } // そのロールの保存・訂正・編集の結果を待っている（読むだけ ── 1-4・4-5）
   // 端末に残す種類（段 3 の補遺 §14 の 7 の補い）: ロールを対象にする書き込みと、確認済みにする（対象は印の ID）
   // ★ 端末に残す種類は別の一覧で持つ（ロールを対象にする書き込みの種類を足しても、端末に残す種類は増えない）
-  var STORE_KINDS = ['save', 'correct', 'edit', 'restore', 'resolve', 'retire', 'unretire', 'fabricRegister', 'fabricEdit', 'fabricRetire', 'fabricUnretire', 'photoAdd', 'photoReplace', 'photoDelete', 'photoRestore', 'userAdd', 'userEdit']; // 利用者の 2 つも残す（操作 ID・本人・種類・対象だけ ── 段 4 の補遺 第3部 §40）。段 4 の 8 つも端末に残す（生地 ID を運ぶ ── 段 4 の補遺 §7）
+  var STORE_KINDS = ['save', 'correct', 'edit', 'restore', 'resolve', 'retire', 'unretire', 'fabricRegister', 'fabricEdit', 'fabricRetire', 'fabricUnretire', 'photoAdd', 'photoReplace', 'photoDelete', 'photoRestore', 'userAdd', 'userEdit', 'markLabels']; // ラベルの印も残す（操作 ID・本人・種類・rollIds だけ ── 段 5 の補遺 §6.3）。利用者の 2 つも残す（操作 ID・本人・種類・対象だけ ── 段 4 の補遺 第3部 §40）。段 4 の 8 つも端末に残す（生地 ID を運ぶ ── 段 4 の補遺 §7）
   function storeKind(kind) { return STORE_KINDS.indexOf(kind) >= 0; }
 
   // ---- 受け口への呼び出し ----
@@ -303,6 +311,7 @@
   function dataOf(r) { return r.transport === 'response' && r.reply.data && typeof r.reply.data === 'object' ? r.reply.data : null; }
   function withToken(body, token) { var o = {}; Object.keys(body).forEach(function (k) { o[k] = body[k]; }); o.token = token === undefined ? state.token : token; return o; }
 
+  var LABEL_READS = ['lookupQr', 'findRollByLabel', 'listLabelRolls']; // 段 5 の読み取り
   // 画面の読み取り（一覧・生地・ロール・管理者）: 番号を進めて送り、いちばん新しいものの返事だけを handle に渡す
   // memo: { entry: 前に読んだ中身（無ければ null）, show: その中身を出す関数, valid: 返事が画面に出せる形か }（S-5）。いま出している画面と違う先のときだけ、
   // 送る前に出して印を付ける。印を付けた画面へ OK が来ても、valid でなければ読めなかったときと同じに扱う（印を外さず、変えられないまま ── 第1巡 R1-5）
@@ -316,6 +325,8 @@
     var target = state.navTarget;
     // 履歴を先頭から読む約束（R3-1）: 同じロールの読み取りが後から始まったら引き継ぎ、別の先へ移り始めたら外す
     if (state.histAfterNav) { if (target === 'getRoll:' + state.histAfterNav.rollId) state.histAfterNav.n = n; else state.histAfterNav = null; }
+    if (body.kind === 'getRoll') state.qrStale[body.rollId] = true; // 読み直しの途中・読み直せなかった間は、そのロールの QR を出さない（段 5 の補遺 §8）。読めたら receiveRoll が外す
+    if (state.view === 'scan') stopCamera(); // 読み取りの画面から移り始めた: 行き先の返事を待つ間もカメラを動かさない（段 5 の補遺 §6.1 ── 写った QR で移りを追い越さない）
     var mark = state.cacheMark;
     // 印の付いた画面の新しい中身は、この読み取りが追い越したので来ない（別の先）／ 同じ先を読み直す
     if (mark) setCacheMark({ target: mark.target, at: mark.at, failed: mark.target !== target });
@@ -343,6 +354,7 @@
       if (!fresh(r)) { renderAll(); return false; } // 区切りのあと（区切りで nav も進めるので、ここへは来ない ── 念のため）
       note(r);
       var o = L.readOutcome(r.transport, codeOf(r));
+      if (r.transport !== 'response' && LABEL_READS.indexOf(body.kind) >= 0) o = { kind: o.kind, text: Q.TEXT.unconfirmed }; // 照合・番号・印刷の一覧で通信できなかった: 未登録・削除済みと言わない（段 5 の補遺 §9 ── T-25）
       if (o.kind !== 'ok') {
         readFailed(o, target);
         // 前に読んだ中身を出していれば、残したまま印を変える（変えられないまま ── AC-U-C-4）
@@ -377,21 +389,22 @@
     // 書き込みのあとの読み直し（afterNav を立てるのは生地マスタ・写真の結果だけ）: 「読み直しています…」（V-2）。生地マスタは master-note が出す
     if (state.view === 'master') readMaster();
     else if (state.view === 'users') readUsers();
+    else if (state.view === 'labels') readLabels();
     else if (state.view === 'fabric' && state.fabricId && (!a.fabricId || state.fabricId === a.fabricId)) { state.rereadTarget = { t: 'getFabric:' + state.fabricId, nav: state.nav }; readFabric(state.fabricId); }
     else if (state.view === 'list') { state.rereadTarget = { t: 'listFabrics:', nav: state.nav }; readList(); }
     state.rereadTarget = null; // 送らずに終わったときも、あとの読み取りに持ち越さない
   }
 
   // ---- 画面の切り替え ----
-  var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master', 'deletewait', 'users'];
+  var VIEWS = ['list', 'fabric', 'roll', 'admin', 'intake', 'master', 'deletewait', 'users', 'scan', 'labels'];
   var ATTR_RADIOS = ['in-owner-self', 'in-owner-other', 'in-face-in', 'in-face-out', 'info-owner-self', 'info-owner-other', 'info-face-in', 'info-face-out']; // ロールの属性の選び（基準 AC-RA-U-1・AC-RA-U-5）
   // 画面を移ったときの送り位置（U5 の iPhone の答え「進むとき上から・戻るとき元の位置」── 計画の前提 5 の例外）:
   // 画面の深さ（一覧 0 → 生地詳細・確認の一覧・生地マスタ 1 → ロール詳細・入荷登録 2）。深い画面へ・同じ深さの別の画面へ移ったら上から出す。
   // 浅い画面へ戻ったら、その画面を離れたときの位置へ戻す（同じ一覧・同じ生地のときだけ。違う生地なら上から）。同じ画面の描き直しでは動かさない。
   // サインインし直しは画面の移りに数えない: サインインの画面へは動かさず、サインインのあとに戻った画面は、離れたときと同じ中身なら元の位置へ戻す
-  var VIEW_DEPTH = { list: 0, fabric: 1, admin: 1, master: 1, deletewait: 1, users: 1, roll: 2, intake: 2 };
+  var VIEW_DEPTH = { list: 0, fabric: 1, admin: 1, master: 1, deletewait: 1, users: 1, scan: 1, labels: 1, roll: 2, intake: 2 };
   function scrollKeyOf(view) {
-    if (view === 'list' || view === 'admin' || view === 'master' || view === 'deletewait' || view === 'users') return view;
+    if (view === 'list' || view === 'admin' || view === 'master' || view === 'deletewait' || view === 'users' || view === 'scan' || view === 'labels') return view;
     if (view === 'fabric') return state.fabricId ? 'fabric:' + state.fabricId : null;
     if (view === 'roll') return state.rollId ? 'roll:' + state.rollId : null;
     return null;
@@ -492,27 +505,29 @@
     VIEWS.forEach(function (v) { show('view-' + v, v === name); });
     if (name !== 'fabric' && prevView !== name) state.photo = freshPhoto(); // 生地詳細を離れた: 写真の操作の途中（縮めている途中・残した写真を含む）を捨てる
     if (name !== 'users' && prevView === 'users') closeUserForm(); // 利用者の画面を離れた: 入れた値を消す（§40 の ②）
+    if (name !== 'scan') stopCamera(); // 読み取りの画面を離れた: カメラを止める（待っている許可の答えも使わない ── 段 5 の補遺 §6.1）
+    if (prevView !== name) { state.rollQr = null; if (!(prevView === 'intake' && name === 'fabric')) closeResultQr(); } // 別の画面へ移った: 出していた QR を閉じる（古い中身の QR を残さない）。登録のあとに自動で開く生地詳細では、結果の欄が残るので QR も残す
     if (name !== 'master') state.master.editWait = null; // 生地マスタを離れた: 待っている直す詳細の返事を使わない（戻って続けた登録の入力を替えない ── S4BUI-R2-3）
     if (name !== 'fabric' && name !== 'list') dropPhotoWaits(false); // 写真を出さない画面へ移った: まだ送っていない写真を読まない（S4BUI-R1-8）
-    show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master' && name !== 'deletewait' && name !== 'users'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
+    show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master' && name !== 'deletewait' && name !== 'users' && name !== 'scan' && name !== 'labels'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
     renderTopbar();
     renderPendingBar();
   }
   // 上の帯（M-30）: 一覧とサインインはアイコンと「在庫ちゃん」、ほかは戻ると画面名。名乗りの行は一覧でだけ（M-31）
-  var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'], deletewait: ['dw-back', '削除待ち'], users: ['users-back', '利用者'] };
+  var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'], deletewait: ['dw-back', '削除待ち'], users: ['users-back', '利用者'], scan: ['scan-back', 'QRを読む'], labels: ['labels-back', 'ラベルの印刷'] };
   function renderTopbar() {
     var t = Object.prototype.hasOwnProperty.call(TOPBAR, state.view) ? TOPBAR[state.view] : null;
-    ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back', 'dw-back', 'users-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
+    ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back', 'dw-back', 'users-back', 'scan-back', 'labels-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
     setText('roll-back', state.rollFrom === 'deletewait' ? '‹ 削除待ち' : '‹ 生地');
     show('topbar-brand', !t);
     $('topbar').className = t ? 'topbar' : 'topbar home';
     setText('topbar-title', t ? t[1] : '在庫ちゃん');
     show('switch-account', !!state.switchOn && state.view === 'list');
-    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden || !$('to-users').hidden);
+    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden || !$('to-users').hidden || !$('to-labels').hidden);
   }
   // 下の固定の帯（M-37）: 帯の高さの分だけ本文の下に余白を取る（本文の最後が帯に隠れない）
   function fitDock() {
-    var d = ['dock-roll', 'dock-intake', 'dock-fabric'].map($).filter(function (e) { return !e.hidden && e.parentNode && !e.parentNode.hidden; })[0];
+    var d = ['dock-roll', 'dock-intake', 'dock-fabric', 'dock-list', 'dock-scan', 'dock-labels'].map($).filter(function (e) { return !e.hidden && e.parentNode && !e.parentNode.hidden; })[0];
     var hgt = d && typeof d.offsetHeight === 'number' ? d.offsetHeight : 0;
     if (document.body && document.body.style) document.body.style.paddingBottom = hgt > 0 ? (hgt + 12) + 'px' : '';
   }
@@ -520,6 +535,7 @@
   // noPrompt: 自動のサインインを試さない（「別のアカウントに替える」── 同じアカウントで自動で入り直さないように）
   function needSignin(text, noPrompt) {
     state.authed = false;
+    stopCamera(); // 受け口が本人を通していない間はカメラを動かさない（段 5 の補遺 §6.1）
     if (state.view !== 'signin') state.resumeView = state.view;
     msg(text);
     show('signin', true);
@@ -550,7 +566,8 @@
     clear($('master-list'));
     state.dw = freshDw(); clear($('dw-list')); // 削除待ちの一覧も閉じる（段 4 の補遺 第2部）
     usersStopped(); // 利用者の画面とボタンも閉じる（段 4 の補遺 第3部 §40.1）
-    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait' || state.view === 'users') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
+    labelsStopped(); // ラベルの印刷も閉じる（段 5 の補遺 §6.3）
+    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait' || state.view === 'users' || state.view === 'labels') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
   }
   // 管理者だけの操作を、今の本人への直接の答えで拒まれた（S4BUI-R1-10）: 管理者の導線・管理者の一覧・退避の写真・入れ替えの選択を止める。
   // 生地マスタの入力は残す（§10 ── 送れなくする: masterLocked）。戻すのは、受け口が管理者としてサインインを通したときだけ（denyAdmin と同じ）
@@ -565,12 +582,17 @@
     state.master.items = []; state.master.editWait = null; // 生地マスタの一覧（廃止を含む）を隠す。入力（下書き）は残す（S4BUI-R2-4）
     clear($('master-list'));
     usersStopped(); // 利用者の画面とボタンも閉じ、入れた値も消す（段 4 の補遺 第3部 §40.1 の ①②）
-    if (state.view === 'users') { navStart(); showView('list'); }
+    labelsStopped(); // ラベルの印刷も閉じる（段 5 の補遺 §6.3）
+    if (state.view === 'users' || state.view === 'labels') { navStart(); showView('list'); }
     if (state.view === 'fabric') renderPhotos(); // 今の画面の退避の欄も閉じる（どの操作の拒否でも ── S4BUI-R3-2）
   }
   // 読み取りの失敗の扱い（文を出す。期限切れ・トークンの形の拒否ならサインインし直しを求める）
   function readFailed(o, target) {
-    if (o.kind === 'expired' || o.kind === 'reauth') { needSignin(o.text); return; }
+    if (o.kind === 'expired' || o.kind === 'reauth') {
+      needSignin(o.text);
+      if (state.view === 'signin' && target === 'listLabelRolls:' && state.labels.loaded) state.resumeView = 'labels'; // 戻る途中でまた期限切れ: 次のサインインのあとも印刷の画面へ戻す（選びを残す）
+      return;
+    }
     // 利用者の一覧の読み取りで本人の拒否（INACTIVE・NOT_REGISTERED ほか）: 利用者の画面・一覧・入れた値・管理者の導線を閉じ、サインインの画面へ戻す
     // （段 4 の補遺 第3部 §39.1 ── Codex tg-s4d-build 第1巡 S4D-B1-1）。結果を確かめていない操作は操作 ID を保つ（サインインし直したあと照会する）
     if (o.kind === 'account' && target === 'listUsers:') {
@@ -584,6 +606,8 @@
     // 管理者の画面を拒まれた（受け口の権限が現場）: 一時的な失敗と分け、導線を消し、管理者の一覧にいれば閉じる（C2-R14）
     if (o.kind === 'forbidden') denyAdmin(); // 管理者の一覧にいれば閉じる（文は上で出した拒否の文と同じ）
     // まだどの画面も出していない（サインインの直後）なら、一覧の画面（読み直すボタン）を出して、もう一度押せるようにする
+    // ラベルの一括印刷に戻る途中で、前の一覧が残っていれば、その画面に「読み直せていません」を添えて戻す（選びを残す ── 段 5 の補遺 §6.3）
+    if (state.view === 'signin' && $('signin').hidden && target === 'listLabelRolls:' && o.kind !== 'account' && state.adminAllowed && state.labels.loaded) showView('labels');
     if (state.view === 'signin' && $('signin').hidden) { clear($('fabric-list')); state.shownAt.list = null; state.listShown = null; showView('list'); }
   }
 
@@ -614,8 +638,8 @@
     for (var i = 0; i < state.aside.length; i++) {
       if (state.aside[i].sub === state.sub) {
         var a = state.aside.splice(i, 1)[0];
-        if (!(a.kind === 'save' || a.kind === 'register' || a.kind === 'correct' || a.kind === 'edit' || a.kind === 'restore' || a.kind === 'resolve' || isRetireKind(a.kind) || L.isS4Kind(a.kind) || L.isUserKind(a.kind))) { i--; continue; } // 知らない種類は保存に倒さず落とす（C0 3-2）
-        state.pending = { kind: a.kind, sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, flagId: a.flagId || null, fabricId: L.isS4Kind(a.kind) ? a.fabricId || null : null, labelFabricId: a.labelFabricId || a.fabricId || null, labelStyle: a.labelStyle || null, labelTail: a.labelTail, label: L.isUserKind(a.kind) ? null : a.label || null, version: isRetireKind(a.kind) && typeof a.version === 'number' ? a.version : null, mode: a.kind === 'retire' ? a.mode || null : null, userId: L.isUserKind(a.kind) ? a.userId || null : null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore }; // 廃棄・取消・戻しは送ったときの更新番号と mode も（結果の照らしに使う ── 段 4 の補遺 第2部 §29.1）
+        if (!(a.kind === 'save' || a.kind === 'register' || a.kind === 'correct' || a.kind === 'edit' || a.kind === 'restore' || a.kind === 'resolve' || isRetireKind(a.kind) || L.isS4Kind(a.kind) || L.isUserKind(a.kind) || a.kind === 'markLabels')) { i--; continue; } // 知らない種類は保存に倒さず落とす（C0 3-2）
+        state.pending = { kind: a.kind, sub: a.sub, operationId: a.operationId, payload: null, rollId: a.rollId || null, flagId: a.flagId || null, fabricId: L.isS4Kind(a.kind) ? a.fabricId || null : null, labelFabricId: a.labelFabricId || a.fabricId || null, labelStyle: a.labelStyle || null, labelTail: a.labelTail, label: L.isUserKind(a.kind) ? null : a.label || null, version: isRetireKind(a.kind) && typeof a.version === 'number' ? a.version : null, mode: a.kind === 'retire' ? a.mode || null : null, userId: L.isUserKind(a.kind) ? a.userId || null : null, rollIds: a.kind === 'markLabels' ? a.rollIds || [] : null, phase: 'unknown', sends: 0, seq: 0, inflight: false, fromStore: !!a.fromStore }; // 廃棄・取消・戻しは送ったときの更新番号と mode も（結果の照らしに使う ── 段 4 の補遺 第2部 §29.1）
         return true;
       }
     }
@@ -635,7 +659,7 @@
   // 本人が替わったとき: 前の本人の画面・入力・結果・帯・「詳しく」をまとめて消し、前の本人には操作 ID だけを残す（AC-U-S-4）
   function switchPerson() {
     // 前の本人に残すのは、受け口へ送り始めた保存だけ。送りを待っていただけの保存は送っていないので、照会へ回さない（第2巡 R2-1）
-    if (state.pending && state.pending.transmitted !== false) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId, kind: state.pending.kind, label: L.isUserKind(state.pending.kind) ? null : state.pending.label || null, rollId: state.pending.rollId || null, flagId: state.pending.flagId || null, fabricId: state.pending.fabricId || null, labelFabricId: state.pending.labelFabricId || state.pending.fabricId || null, labelStyle: state.pending.labelStyle || null, labelTail: state.pending.labelTail, version: typeof state.pending.version === 'number' ? state.pending.version : null, mode: state.pending.mode || null, userId: state.pending.userId || null, fromStore: !!state.pending.fromStore }); // 残すのは操作 ID と、どのロールかの名前だけ（本文は残さない ── AC-U-W-15。補遺 §2.3 の 3・AC-U-S-4 ── Codex 第2巡 R2-2）
+    if (state.pending && state.pending.transmitted !== false) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId, kind: state.pending.kind, label: L.isUserKind(state.pending.kind) ? null : state.pending.label || null, rollId: state.pending.rollId || null, flagId: state.pending.flagId || null, fabricId: state.pending.fabricId || null, labelFabricId: state.pending.labelFabricId || state.pending.fabricId || null, labelStyle: state.pending.labelStyle || null, labelTail: state.pending.labelTail, version: typeof state.pending.version === 'number' ? state.pending.version : null, mode: state.pending.mode || null, userId: state.pending.userId || null, rollIds: state.pending.rollIds || null, fromStore: !!state.pending.fromStore }); // 残すのは操作 ID と、どのロールかの名前だけ（本文は残さない ── AC-U-W-15。補遺 §2.3 の 3・AC-U-S-4 ── Codex 第2巡 R2-2）
     state.pending = null;
     state.notices = []; state.afterSave = null; // 前の本人の知らせ・戻り先を残さない（AC-U-S-4）
     state.listShown = null; state.fabricShown = null; // 前の本人が出していた一覧・生地詳細の中身を、印を立てたときの描き直しに使わない（AC-U-C-1）
@@ -654,6 +678,9 @@
     state.flags = { seq: state.flags.seq + 1, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }; // 前の本人の印の一覧を残さない
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 前の本人の生地マスタ・写真の途中・読んだ写真を残さない（段 4）
     state.users = freshUsers(); closeUserForm(); clear($('users-list')); show('to-users', false); // 前の本人の利用者の一覧と入れた値を残さない（段 4 の補遺 第3部 §40 の ③）
+    state.labels = freshLabels(); state.labelsSeq += 1; clearPrint(); show('to-labels', false); // 前の本人のラベルの選びを残さない（段 5 の補遺 §6.3 の 1）
+    state.entry = null; state.scan = { phase: 'stopped', noCamera: false, labelNote: '' }; $('scan-label').value = ''; // 標準カメラから持った値・番号の欄も捨てる
+    state.qrStale = {}; state.staleRolls = {}; state.rollQr = null; clearBox('roll-qr-box'); renderLabels(); renderScan();
     state.photo = freshPhoto();
     photoCache = {}; photoSlots = {}; photoQueue = []; photoBusy = null;
     unseeList(); // 前の本人の一覧の行の見張りを外す（§8.3a ── 往復 tg-photospeed 第1巡 PS1-4）
@@ -694,7 +721,7 @@
   function onCredential(response) {
     var token = response && typeof response.credential === 'string' ? response.credential : null;
     var claims = token ? L.tokenClaims(token) : null;
-    if (!claims) { msg(L.TEXT.reauth); return; }
+    if (!claims) { state.entry = null; msg(L.TEXT.reauth); return; } // 認証情報を読めない: 標準カメラから持った値も捨てる（下の signin と同じ）
     if (state.sub !== null && state.sub !== claims.sub) switchPerson();
     beginSignin();
     state.token = token;
@@ -742,6 +769,7 @@
       note(r);
       var o = L.signinOutcome(r.transport, codeOf(r));
       // サインインの失敗も danger（B2-2）
+      if (o.kind !== 'ok') state.entry = null; // サインインが通らなかった（拒否・混み合い・通信の失敗のどれでも）: 標準カメラから持った値を捨てる（段 5 の補遺 §6.2・基準 AC-QR-U-6）。もう一度読めばよい。サインインの窓を閉じただけのときは知らせが来ないので、ここを通らず、持ったまま（同 第7版 ── ユーザー 2026-12-20）
       if (o.kind !== 'ok') { msg(o.text, null, o.kind === 'checking' ? null : 'bad'); // 確かめ中の説明は gray（E-53 ── B3-2）
         setText('signin-text', o.text); show('signin', true); renderAll(); return; }
       var d = dataOf(r);
@@ -756,7 +784,7 @@
       setText('who', state.user ? textOf(state.user.displayName) + '（' + (isAdmin ? '管理者' : '現場') + '）' : '');
       // 権限を受け取った時点で、その権限で見てはいけないものを消す（C2-R14）
       show('to-admin', isAdmin);
-      if (!isAdmin) clearAdmin();
+      if (!isAdmin) { clearAdmin(); labelsStopped(); } // 管理者でない: ラベルの選びも捨てる（結果を待つ印は、このあとの照会で決める ── 段 5 の補遺 §6.3 の表 甲）
       show('signin', false);
       state.switchOn = true; show('switch-account', state.view === 'list');
       state.noAutoPrompt = false;
@@ -780,7 +808,16 @@
       first.then(function () {
         if (gen !== state.gen) return; // また区切った（サインインし直した・本人が替わった）
         if (!state.authed) { if (!state.resumeView) state.resumeView = back; return; } // 照会がサインインし直しを求めた（C2-R15）。戻る先は保つ
+        var entry = state.entry; // 標準カメラから入ったときの値（段 5 の補遺 §6.2 の 3）: 1 回だけ使う
+        state.entry = null;
         if (state.navLoading || state.view !== 'signin') return; // 利用者がもう別の画面へ移り始めた（帯から開いた など）
+        if (entry && entry.ids) { showScan(); return lookupQr(entry.ids, true); }
+        if (entry) { // 値の形が違う（§6.2 の 4）: 一覧へ
+          if (listed && decision !== 'queryFirst') { renderList(listed, false, Date.now(), listedSerial); msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); return; }
+          return loadList().then(function (ok) { if (ok !== false && gen === state.gen && state.view === 'list') { msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); } });
+        }
+        if (back === 'scan') { showScan(); renderAll(); return; } // カメラは自動では求めない（「もう一度読む」）
+        if (back === 'labels' && isAdmin) return readLabels();
         if (back === 'roll' && state.rollId) return openRoll(state.rollId);
         if (back === 'fabric' && state.fabricId) return openFabric(state.fabricId);
         if (back === 'intake' && state.intake) return openFabric(state.intake.fabricId); // 入荷登録の途中だった: その生地の詳細へ戻す（入力は残っていて「入荷ロールを追加」で続けられる）
@@ -854,6 +891,7 @@
       show('to-admin', state.adminAllowed);
       show('to-master', state.adminAllowed); // 生地マスタ（段 4 ── 管理者だけ）
       show('to-users', state.adminAllowed); // 利用者（段 4 の補遺 第3部 §38 ── 管理者だけ）
+      show('to-labels', state.adminAllowed); // ラベルの印刷（段 5 の補遺 §6.3 ── 管理者だけ。端末では出し分けない）
       show('to-deletewait', state.adminAllowed); // 削除待ち（段 4 の補遺 第2部 §31 の 5 ── 管理者だけ）
       showView('list');
       applySearch();
@@ -1003,44 +1041,55 @@
   }
 
   // ---- ロール詳細と残量の保存（AC-U-R-4・AC-U-R-5・§4） ----
+  // ロールを読み始める時点の控え（読めたときに receiveRoll が使う）
+  function rollReadStart() {
+    return {
+      staleSeq: devStaleSeq, // 道具の保存より前に送った読み取りでは、読み直しの印を外さない（C4V-R3）
+      prompt: state.rereadPrompt, // 読み直しを促す文を出したあとに送った読み取りだけが、その文を消す（AC-U-W-14）
+      tool: devRunning(),
+      staleNo: state.staleNo, // これより後に決まった書き込みで古くなったロールの返事は使わない（scanAnswer）
+    };
+  }
+  // 読めたロールを出す: 開く（getRoll）・QR の照合・番号で引く の 3 つで同じ道（段 5 の補遺 §6.1）。at: rollReadStart の控え
+  function receiveRoll(rollId, d, r, at) {
+    if (L.rollDetailComplete(d.roll, rollId)) memoPut('roll', rollId, d.roll, r.serial);
+    dropNotice(rollId); // 失敗の知らせは、そのロールを開いたら消す（1-2）
+    if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 同じロールの履歴を読んでいる途中なら消さない（C3 の U-2）
+    dropUnsentRollEdits(rollId); // 別のロールへ移った: 前のロールの送っていない入力を捨てる（C3UI-R2-2）
+    if (state.restore && state.restore.rollId !== rollId) dropRestore();
+    if (state.retire && state.retire.rollId !== rollId) dropRetire();
+    state.rollId = rollId;
+    state.roll = d.roll || null;
+    delete state.qrStale[rollId]; // 新しく読めた: QR を出してよい
+    state.rollSerial = r.serial; // そのロールを読んだ要求の番号（§8.6 の 8）
+    // 世代は表示中のデータと組にして持つ。AC-U-R-4 の欄がそろわない中身では保存を始めない（印の有無によらない ── 書き込みのあとの読み直しも同じ。Codex tg-s2c2-ui-v2 第2巡 UI-V2-R2-2 の同じ形）
+    state.rollEpoch = typeof r.reply.epoch === 'number' && L.rollDetailComplete(d.roll, rollId) ? r.reply.epoch : undefined;
+    state.shownAt.roll = { id: rollId, at: Date.now() };
+    // 読み直しが OK で通った: 送る前から出ていた読み直しを促す文で、送った先がそのロールで、返事にそのロールの中身が
+    // 画面に出せる形でそろっているときだけ消す（AC-U-W-14・R2-3）。
+    // ★ ロールの分からない文（前の本人から戻した保存の照会など）は、読み直しでは消さない（次に結果の欄を書き換えるまで残る）
+    if (at.prompt && state.rereadPrompt === at.prompt && at.prompt.rollId !== null && rollId === at.prompt.rollId && L.rollDetailComplete(state.roll, at.prompt.rollId)) result('');
+    // 読み直せた（C4T-R13）: 道具が止まってから送った読み取りで、保存できるロールを読めたときだけ外す（C4V-R3）
+    if (devStaleRoll === rollId && !at.tool && !devRunning() && at.staleSeq === devStaleSeq && L.rollEditable(state.roll, state.rollEpoch)) devStaleRoll = null;
+    if (state.roll && state.roll.fabricId) state.fabricId = state.roll.fabricId;
+    var editable = L.rollEditable(state.roll, state.rollEpoch);
+    var dr = draftOf(rollId);
+    if (editable) {
+      // 下書きが無い・変えていない（作ったときの残量のまま）なら、いまの残量で作り直す
+      if (!dr || dr.adjusted === dr.base) { dr = { adjusted: state.roll.remainingUnits, chosen: null, reason: '', base: state.roll.remainingUnits }; state.drafts[rollId] = dr; }
+      if (dr.adjusted > state.roll.initialUnits) dr.adjusted = state.roll.initialUnits;
+    }
+    showView('roll');
+    return true;
+  }
   // 返す: 読めたら true（Promise）。そのロールの下書きがあれば出す（無ければ今の残量から始める）
   function openRoll(rollId) {
     if (!canAct()) return Promise.resolve(false);
     if (state.rollId !== rollId) { if (!moveOk('getRoll:' + rollId)) return Promise.resolve(false); } // 同じロールは離れる確かめをしない（今のまま）
     else if (state.view !== 'signin' && 'getRoll:' + rollId !== shownTarget()) navStart(); // サインインのあとに自動で開く画面への移りでは消さない（moveOk と同じ）
-    var staleSeqAtSend = devStaleSeq; // 道具の保存より前に送った読み取りでは、読み直しの印を外さない（C4V-R3）
-    var promptAtSend = state.rereadPrompt; // 読み直しを促す文を出したあとに送った読み取りだけが、その文を消す（AC-U-W-14）
-    var toolRunningAtSend = devRunning();
+    var at0 = rollReadStart();
     return navRead({ kind: 'getRoll', rollId: rollId }, function (r) {
-      var d = dataOf(r) || {};
-      if (L.rollDetailComplete(d.roll, rollId)) memoPut('roll', rollId, d.roll, r.serial);
-      dropNotice(rollId); // 失敗の知らせは、そのロールを開いたら消す（1-2）
-      if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 同じロールの履歴を読んでいる途中なら消さない（C3 の U-2）
-      dropUnsentRollEdits(rollId); // 別のロールへ移った: 前のロールの送っていない入力を捨てる（C3UI-R2-2）
-      if (state.restore && state.restore.rollId !== rollId) dropRestore();
-      if (state.retire && state.retire.rollId !== rollId) dropRetire();
-      state.rollId = rollId;
-      state.roll = d.roll || null;
-      state.rollSerial = r.serial; // そのロールを読んだ要求の番号（§8.6 の 8）
-      // 世代は表示中のデータと組にして持つ。AC-U-R-4 の欄がそろわない中身では保存を始めない（印の有無によらない ── 書き込みのあとの読み直しも同じ。Codex tg-s2c2-ui-v2 第2巡 UI-V2-R2-2 の同じ形）
-      state.rollEpoch = typeof r.reply.epoch === 'number' && L.rollDetailComplete(d.roll, rollId) ? r.reply.epoch : undefined;
-      state.shownAt.roll = { id: rollId, at: Date.now() };
-      // 読み直しが OK で通った: 送る前から出ていた読み直しを促す文で、送った先がそのロールで、返事にそのロールの中身が
-      // 画面に出せる形でそろっているときだけ消す（AC-U-W-14・R2-3）。
-      // ★ ロールの分からない文（前の本人から戻した保存の照会など）は、読み直しでは消さない（次に結果の欄を書き換えるまで残る）
-      if (promptAtSend && state.rereadPrompt === promptAtSend && promptAtSend.rollId !== null && rollId === promptAtSend.rollId && L.rollDetailComplete(state.roll, promptAtSend.rollId)) result('');
-      // 読み直せた（C4T-R13）: 道具が止まってから送った読み取りで、保存できるロールを読めたときだけ外す（C4V-R3）
-      if (devStaleRoll === rollId && !toolRunningAtSend && !devRunning() && staleSeqAtSend === devStaleSeq && L.rollEditable(state.roll, state.rollEpoch)) devStaleRoll = null;
-      if (state.roll && state.roll.fabricId) state.fabricId = state.roll.fabricId;
-      var editable = L.rollEditable(state.roll, state.rollEpoch);
-      var dr = draftOf(rollId);
-      if (editable) {
-        // 下書きが無い・変えていない（作ったときの残量のまま）なら、いまの残量で作り直す
-        if (!dr || dr.adjusted === dr.base) { dr = { adjusted: state.roll.remainingUnits, chosen: null, reason: '', base: state.roll.remainingUnits }; state.drafts[rollId] = dr; }
-        if (dr.adjusted > state.roll.initialUnits) dr.adjusted = state.roll.initialUnits;
-      }
-      showView('roll');
-      return true;
+      return receiveRoll(rollId, dataOf(r) || {}, r, at0);
     }, { entry: memoGet('roll', rollId), show: function (roll, at, serial) {
       // 前に読んだ中身は世代を外して出す（保存の欄を出さない ── AC-U-C-3）。下書きは触らない（新しく読めたら今のとおり出す）
       if (state.histShown !== 'roll:' + rollId && !histLoading('roll:' + rollId)) clearHistory(); // 別のロールの履歴を出したままにしない（同じロールの履歴を読んでいる途中なら消さない ── C3 の U-2）
@@ -1082,6 +1131,7 @@
       dl.appendChild(dt); dl.appendChild(dd);
     });
     var dr = draftOf(roll.rollId);
+    renderRollQr(roll);
     var editable = L.rollEditable(roll, state.rollEpoch) && !!dr;
     show('adjust', editable);
     show('dock-roll', editable); show('save', editable); // 残量のカードと帯の主ボタンは、残量を変えてよいロールだけ（E-20）
@@ -1411,6 +1461,7 @@
       if (t.indexOf('getRoll:') === 0) return !!staleRoll && t === 'getRoll:' + staleRoll; // 保存したロール（§11.1 第8版）
       return (t === 'listFabrics:' || t === 'listDeleteWait:') && changed !== null; // 削除待ちの一覧も、ロールの書き込みで行が変わりうる（結果を待つ間に一覧へ戻っていたとき ── 段 4 の補遺 第2部 §29.1）
     };
+    if (staleRoll) { state.staleNo += 1; state.staleRolls[staleRoll] = state.staleNo; } // 照合・番号の返事を待っているかもしれない（どのロールかは返事で分かる ── scanAnswer が読み直す）
     var shown = shownTarget();
     // 印の時刻（HH:MM）は、出している中身を受け取った時刻（§11.2）。前に読んだ中身として持たない中身も、出したときに持った時刻を使う
     var sf = state.shownAt.fabric, sr = state.shownAt.roll;
@@ -1471,6 +1522,7 @@
       p.inflight = false;
       note(r);
       applySaveOutcome(p, decide(r), r);
+      if (state.pending !== p && p.kind !== 'markLabels') labelsSettled(); // ほかの操作の結果が決まった: ラベルの一覧を読み直すまで、印刷と印を止める（段 5 の補遺 §6.3）
     });
   }
 
@@ -1492,6 +1544,7 @@
   // 送った操作の中身（入荷登録の生地と本数）。返事・照会の成功の形を、送ったものと照らす（Codex tg-s2c-intake-ui 第1巡 R1-3）。
   // 本人が替わって戻した操作は本文を持たない（操作 ID だけ ── 補遺 §2.3 の 3）ので、生地と本数は照らさず、返事の中の重なりだけを見る（Codex 第2巡 R2-2）
   function expectOf(p) {
+    if (p && p.kind === 'markLabels') return { rollIds: p.rollIds || [] }; // 印: 送った並びと照らす（段 5 の補遺 §6.3）
     if (p && p.kind === 'correct') return { rollId: p.rollId || null, initialUnits: p.payload && typeof p.payload.initialUnits === 'number' ? p.payload.initialUnits : null };
     if (p && p.kind === 'edit') return { rollId: p.rollId || null, fields: p.payload ? L.editFieldCols(p.payload) : null };
     if (p && p.kind === 'restore') return { rollId: p.rollId || null, targetHistoryId: p.payload && typeof p.payload.targetHistoryId === 'string' ? p.payload.targetHistoryId : null };
@@ -1527,6 +1580,7 @@
   // 書き込みで中身が変わった、または変わったかもしれない確定か（成功・確かめられない・操作の食い違い ── 対応表 §11.1）
   function mayHaveChanged(o) { return o.outcome === 'success' || o.outcome === 'unverifiable' || o.outcome === 'mismatch'; }
   function applySaveOutcome(p, o, r) {
+    if (p.kind === 'markLabels') { applyLabelOutcome(p, o, r); return; } // ラベルの印は、答えの表が別（段 5 の補遺 §6.3）
     var f = L.saveFollowUp(o, o.resent === true);
     var changed = null; // 変わった（かもしれない）生地の ID（refreshAfterWrite へ）
     var text = o.text;
@@ -1629,12 +1683,14 @@
       if (got && shownR && state.view === 'roll' && !state.navLoading && devStaleRoll !== p.rollId) {
         // ①: 表示中のロールを、添えた中身で新しくする。読み直さない（AC-U-W-5 第9版）。下書きは新しい残量で作り直す（openRoll と同じ）
         state.roll = gotRoll; state.rollEpoch = got.epoch; state.rollSerial = gotSerial;
+        delete state.qrStale[p.rollId]; // 書き込みのあとの中身に替わった
         state.shownAt.roll = { id: p.rollId, at: Date.now() };
         if (L.rollEditable(got.roll, got.epoch)) state.drafts[p.rollId] = { adjusted: got.roll.remainingUnits, chosen: null, reason: '', base: got.roll.remainingUnits };
         setCacheMark(null);
       } else {
         // ② ③: そのロールを表示に持っていれば、読み直せるまで変えられないようにする（世代を外すと保存の欄が隠れる ── AC-U-R-5）。読むかどうかは表で決める
         if (shownR) state.rollEpoch = undefined;
+        state.qrStale[p.rollId] = true; // 読み直せるまで QR も出さない（段 5 の補遺 §8）
         staleRoll = p.rollId;
       }
     }
@@ -1653,7 +1709,7 @@
   var SUCCESS_SHOW_MS = 4000;
 
   // 入荷登録の結果を画面に移す（AC-U-I-7 ── 補遺 §2.1）。成功: 作ったロール番号と、そのロールへ進む道を出し、入力を消して生地詳細を読み直す。
-  // 失敗と決まった・受け付けられなかった: 入力（state.intake）を残す（新しい操作 ID でやり直せる）。★ QR の表示は段 4（いまはロール詳細へ進む道だけ）
+  // 失敗と決まった・受け付けられなかった: 入力（state.intake）を残す（新しい操作 ID でやり直せる）。ロールごとに「QR を出す」も置く（段 5 の補遺 §8）
   function applyRegisterOutcome(p, o, r, f, text) {
     var made = [], changed = null, cleared = false;
     if (o.outcome === 'success') {
@@ -1677,8 +1733,14 @@
         b.textContent = textOf(x.rollLabel) + ' を開く';
         b.addEventListener('click', function () { openRoll(x.rollId); });
         box.appendChild(b);
+        var q = document.createElement('button');
+        q.type = 'button';
+        q.textContent = textOf(x.rollLabel) + ' の QR を出す';
+        q.addEventListener('click', function () { openResultQr(x.rollId, textOf(x.rollLabel)); });
+        $('result-qr-rolls').appendChild(q);
       });
       show('result-rolls', true);
+      show('result-qr-rolls', true);
     }
     if (f.signin) { if (o.auth === 'account') state.noAutoPrompt = true; needSignin(o.text, o.auth === 'account'); } else msg('');
     // 出している画面・待っている読み取り（§11.3 の表）。確定したときだけ
@@ -2288,8 +2350,8 @@
     o.fabricChecking = true;
     return o;
   }
-  // ロールの中の生地の欄だけを隠す（受け口の rollDetail_ と同じ 4 欄。ロールの更新番号・備考などは生地の欄と同じ名前でもロールの値なので残す ── §8.6 の 4）
-  var ROLL_FABRIC_HIDE = ['fabricName', 'fabricCode', 'makerItemNo', 'fabricType'];
+  // ロールの中の生地の欄だけを隠す（受け口の rollDetail_ と同じ 5 欄 ── カラーは段 5 で足した。ロールの更新番号・備考などは生地の欄と同じ名前でもロールの値なので残す ── §8.6 の 4）
+  var ROLL_FABRIC_HIDE = ['fabricName', 'fabricCode', 'makerItemNo', 'fabricType', 'color'];
   // 保存の要求（serial）より後に送った読み取りで読んだそのロール: 表示と控えのうち番号の大きい方 { roll, serial }。無ければ null
   function laterRollRead(rollId, serial) {
     if (typeof serial !== 'number') return null;
@@ -2299,7 +2361,7 @@
     if (m && m.data && typeof m.serial === 'number' && m.serial > serial && (!best || m.serial > best.serial)) best = { roll: m.data, serial: m.serial };
     return best;
   }
-  // ロールの値は from、生地の欄（4 欄と確認中の印）は keep から取ったロール（後に送った読み取りの生地の欄を、前に送った要求の返事で戻さない ── §8.6 の 8）
+  // ロールの値は from、生地の欄（5 欄と確認中の印）は keep から取ったロール（後に送った読み取りの生地の欄を、前に送った要求の返事で戻さない ── §8.6 の 8）
   function keepRollFabric(from, keep) {
     var o = {};
     Object.keys(from).forEach(function (k) { if (ROLL_FABRIC_HIDE.indexOf(k) < 0 && k !== 'fabricChecking') o[k] = from[k]; });
@@ -2387,6 +2449,10 @@
     if (!fresh(r) || codeOf(r) !== 'OK') return false;
     var d = dataOf(r) || {};
     if (body.kind === 'listFabrics' || body.kind === 'signin') return seeFabrics(Array.isArray(d.fabrics) ? d.fabrics : [], r.serial, true);
+    if (LABEL_READS.indexOf(body.kind) >= 0) { // 照合・番号で引く: ロールが返ったときは getRoll と同じに扱う（段 5 の補遺 §6.1）
+      if (body.kind === 'listLabelRolls' || d.match !== 'roll' || !d.roll || (body.kind === 'findRollByLabel' && d.roll.rollLabel !== body.rollLabel)) return false;
+      body = { kind: 'getRoll', rollId: body.kind === 'lookupQr' ? body.rollId : d.roll.rollId };
+    }
     var linked = false; // このページが読んだロールの結び付き（画面に効かせない返事でも ── S4BUI3-R2-3）
     if (body.kind === 'getRoll' && d.roll && L.rollIdentified(d.roll, body.rollId) && linkRoll(d.roll, body.rollId)) linked = true; // 画面がそのロールの返事として見分けられる形だけ（navRead の ident と同じ）
     // 生地の詳細の明細の行: 形のそろった詳細なら、その生地とロール番号を結ぶ（帯・結果・知らせの名前のためだけ。書き込みのあとに読み直す先 ── fabricOfRoll ── には使わない ── S4BUI3-R3-1）
@@ -2934,6 +3000,570 @@
     renderAll();
   }
 
+  // ---- QR の読み取り（段 5 の補遺 §6.1・§6.2・§9）----
+  // カメラ: cam.gen は求めた回。止める・求め直すたびに進め、遅れて届いた映像やこまは番号が違えば使わずに止める
+  var cam = { gen: 0, stream: null, since: 0, canvas: null };
+  var CAMERA = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false }; // 背面。無ければ在るカメラ
+  var CAMERA_WAIT_MS = 8000; // 映像が出るのを待つ上限
+  var READ_SIZE = 640; // 読む正方形の点の数の上限（中央の正方形を縮めて読む）
+  function stopTracks(stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 止まっている */ } }
+  function stopCamera() {
+    cam.gen += 1;
+    if (cam.stream) stopTracks(cam.stream);
+    cam.stream = null;
+    var v = $('scan-video');
+    if (v.srcObject) { try { v.pause(); } catch (e) { /* 止まっている */ } v.srcObject = null; }
+    state.scan.phase = 'stopped';
+  }
+  // カメラが使えない（断られた・無い・映像が出ない）: 番号の欄へ寄せる
+  function noCamera() {
+    stopCamera();
+    state.scan.noCamera = true;
+    renderScan();
+    $('scan-label').focus();
+  }
+  function startCamera() {
+    if (state.view !== 'scan' || !canAct()) return;
+    stopCamera();
+    var gen = cam.gen;
+    state.scan.noCamera = false;
+    state.scan.phase = 'starting';
+    if (state.msgKind === 'read') msg('');
+    renderScan();
+    var md = window.navigator && window.navigator.mediaDevices;
+    var asked = null;
+    try { asked = md && typeof md.getUserMedia === 'function' ? md.getUserMedia(CAMERA) : null; } catch (e) { asked = null; }
+    if (!asked) { noCamera(); return; }
+    asked.then(function (stream) {
+      if (gen !== cam.gen) { stopTracks(stream); return; } // 待つ間に離れた・裏に回った・本人が替わった
+      cam.stream = stream;
+      cam.since = Date.now();
+      stream.getTracks().forEach(function (t) { t.onended = function () { if (gen === cam.gen) { stopCamera(); renderScan(); } }; }); // 端末がカメラを取り上げた
+      watchCamera(gen);
+      var v = $('scan-video');
+      v.srcObject = stream;
+      return Promise.resolve(v.play()).then(function () {
+        if (gen !== cam.gen) return;
+        state.scan.phase = 'reading';
+        renderScan();
+        nextFrame(gen);
+      });
+    }).catch(function () { if (gen === cam.gen) noCamera(); });
+  }
+  // 映像が出るまでの見張り（再生が始まらない・大きさが 0 のまま・読む部品が無い）: 上限を過ぎたら番号の欄へ寄せる
+  function watchCamera(gen) {
+    setTimeout(function () {
+      if (gen !== cam.gen || cam.since === 0) return;
+      if (Date.now() - cam.since > CAMERA_WAIT_MS) noCamera(); else watchCamera(gen);
+    }, CAMERA_WAIT_MS + 100);
+  }
+  function nextFrame(gen) {
+    var v = $('scan-video');
+    var f = function () { readFrame(gen); };
+    // 映像が出るまでは、こまの合図を待たずに時計で回す
+    if (cam.since === 0 && typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback(f); else setTimeout(f, cam.since === 0 ? 16 : 60);
+  }
+  function readFrame(gen) {
+    if (gen !== cam.gen) return;
+    var v = $('scan-video');
+    var ready = typeof window.jsQR === 'function' && v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2;
+    if (!ready) {
+      nextFrame(gen);
+      return;
+    }
+    cam.since = 0; // 映像が出た
+    var text = null;
+    try { text = decodeFrame(v); } catch (e) { text = null; } // 読めないこまは飛ばす
+    if (text === null) { nextFrame(gen); return; }
+    stopCamera(); // 読めたらすぐに止める（二度送らない）
+    var ids = Q.parseQr(text, cfg.pageUrl);
+    if (!ids) { msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); return; }
+    lookupQr(ids);
+  }
+  // 中央の正方形（短い辺の 75%）を縮めて、写した部品 jsQR で読む（O-06 の検証で iPhone で読めた形）
+  function decodeFrame(v) {
+    var side = Math.floor(Math.min(v.videoWidth, v.videoHeight) * 0.75);
+    var size = Math.min(side, READ_SIZE);
+    if (!cam.canvas) cam.canvas = document.createElement('canvas');
+    if (cam.canvas.width !== size) { cam.canvas.width = size; cam.canvas.height = size; }
+    var ctx = cam.canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(v, Math.floor((v.videoWidth - side) / 2), Math.floor((v.videoHeight - side) / 2), side, side, 0, 0, size, size);
+    var img = ctx.getImageData(0, 0, size, size);
+    var hit = window.jsQR(img.data, size, size, { inversionAttempts: 'dontInvert' });
+    return hit && typeof hit.data === 'string' && hit.data !== '' ? hit.data : null;
+  }
+  function showScan() {
+    state.scan.labelNote = ''; state.scan.noCamera = false;
+    $('scan-label').value = '';
+    showView('scan');
+  }
+  function openScan() {
+    if (!canAct() || !moveOk('scan')) return;
+    // 待っている画面の読み取りをやめる（遅れて届いた一覧で画面を戻さない）
+    state.nav += 1; state.navLoading = false; state.navTarget = null; state.histAfterNav = null; state.afterNav = null;
+    if (state.msgKind === 'read') msg('');
+    showScan();
+    startCamera();
+    renderAll();
+  }
+  // 照合・番号の答え: ロールなら開く。ほかは読み取りの画面に文（送り直しは人が押す）
+  function scanAnswer(r, at, same) {
+    var d = dataOf(r) || {};
+    var text = Q.TEXT.unconfirmed;
+    if (d.match === 'roll') {
+      var id = d.roll && typeof d.roll.rollId === 'string' ? d.roll.rollId : '';
+      if (id !== '' && same(d.roll) && L.rollDetailComplete(d.roll, id)) {
+        if (has(state.staleRolls, id) && state.staleRolls[id] > at.staleNo) return openRoll(id); // 待つ間にそのロールの書き込みが決まった: 前の中身かもしれないので読み直す（getRoll の返事を待っていたときと同じ）
+        return receiveRoll(id, d, r, at);
+      }
+    } else if (d.match === 'mismatch') text = Q.TEXT.mismatch;
+    else if (d.match === 'deleted') text = Q.TEXT.deleted;
+    else if (d.match === 'not_found') text = Q.TEXT.notFound;
+    msg(text, 'read', 'bad');
+    return false;
+  }
+  // auto: サインインのあとに自動で開く（標準カメラから入った）。人の移りではないので、サインインの直後の照会の結果の文を消さない（moveOk の例外と同じ）
+  function lookupQr(ids, auto) {
+    if (!canAct() || (auto !== true && !moveOk('getRoll:' + ids.rollId))) { renderAll(); return Promise.resolve(false); }
+    var at = rollReadStart();
+    return navRead({ kind: 'lookupQr', v: Q.QR_VERSION, fabricId: ids.fabricId, rollId: ids.rollId }, function (r) {
+      return scanAnswer(r, at, function (roll) { return roll.rollId === ids.rollId; });
+    });
+  }
+  function openByLabel() {
+    if (!canAct() || state.navLoading || state.view !== 'scan') return;
+    var label = Q.rollLabelOf($('scan-label').value);
+    if (label === null) { state.scan.labelNote = Q.TEXT.badLabel; renderScan(); return; } // 形が違う: 送らない
+    state.scan.labelNote = '';
+    stopCamera();
+    if (!moveOk('findRollByLabel:')) { renderAll(); return; }
+    var at = rollReadStart();
+    navRead({ kind: 'findRollByLabel', rollLabel: label }, function (r) {
+      return scanAnswer(r, at, function (roll) { return roll.rollLabel === label; });
+    });
+  }
+  function renderScan() {
+    var s = state.scan, busy = !canAct() || state.navLoading;
+    show('scan-frame', s.phase !== 'stopped');
+    var note = s.noCamera ? Q.TEXT.noCamera : s.phase === 'starting' ? 'カメラの準備をしています…' : '';
+    setText('scan-note', note); show('scan-note', note !== '');
+    setText('scan-label-note', s.labelNote); show('scan-label-note', s.labelNote !== '');
+    show('scan-again', s.phase === 'stopped' && !state.navLoading);
+    $('scan-again').disabled = busy;
+    $('scan-open').disabled = busy;
+    $('to-scan').disabled = !canAct();
+  }
+  // 標準カメラから開いたとき（§6.2）: 3 つの値をページの中だけに持ち、URL から消す
+  function takeEntry() {
+    var e = Q.takeEntry(window.location.search);
+    if (!e.found) return;
+    state.entry = { ids: e.ids };
+    try { window.history.replaceState(null, '', window.location.pathname + e.search + (window.location.hash || '')); } catch (x) { /* 消せなくても照合は続ける */ }
+  }
+
+  // ---- QR の表示と画像の保存（段 5 の補遺 §8）----
+  var labelMeasure = null;
+  function measureText() { if (!labelMeasure) labelMeasure = Q.measurer(document); return labelMeasure; }
+  // そのロールの QR の升。置き場の設定が無い・ID の形が違う・部品を読めていないときは null
+  function modulesFor(item) {
+    var content = Q.qrContent(cfg.pageUrl, item.fabricId, item.rollId);
+    if (content === null || typeof window.qrcode !== 'function') return null;
+    try { return Q.modulesOf(content, window.qrcode); } catch (e) { return null; }
+  }
+  function labelItem(x) { return { fabricId: x.fabricId, rollId: x.rollId, fabricName: x.fabricName, color: x.color, supplier: x.supplier, rollLabel: x.rollLabel }; }
+  function clearBox(id) { clear($(id)); $(id).zcItem = null; $(id).zcKey = null; }
+  // ラベル 1 面の図を箱に出す（中身が同じなら描き直さない）。返す: 出せたか
+  function drawLabel(id, item) {
+    var key = JSON.stringify(item), box = $(id);
+    if (box.zcKey === key) return true;
+    clearBox(id);
+    var m = modulesFor(item);
+    if (!m) return false;
+    box.appendChild(Q.svgOf(document, item, m, measureText()));
+    box.zcItem = item; box.zcKey = key;
+    return true;
+  }
+  // PNG で保存する（端末の中だけ。何も送らない・記録しない）
+  function savePng(item) {
+    var m = modulesFor(item);
+    if (!m) return;
+    Q.canvasOf(document, item, m, measureText(), 12).toBlob(function (blob) {
+      if (!blob) return;
+      var url = window.URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = Q.valueText(item.rollLabel) + '.png';
+      a.click();
+      setTimeout(function () { window.URL.revokeObjectURL(url); }, 60000);
+    }, 'image/png');
+  }
+  // ロール詳細の「QR を出す」: 受け口が出してよいと答えた、いま新しく読めているロールだけ
+  function renderRollQr(roll) {
+    var ok = roll.canShowQr === true && roll.fabricChecking !== true && !state.cacheMark && !has(state.qrStale, roll.rollId) && !rollPending(roll.rollId);
+    if (!ok || (state.rollQr !== null && state.rollQr !== roll.rollId)) state.rollQr = null;
+    var on = ok && state.rollQr === roll.rollId;
+    show('roll-qr-open', ok);
+    setText('roll-qr-open', on ? 'QR を閉じる' : 'QR を出す');
+    if (on && !drawLabel('roll-qr-box', labelItem(roll))) { on = false; state.rollQr = null; setText('roll-qr-open', 'QR を出す'); msg(Q.TEXT.cannotMake, 'read', 'bad'); }
+    if (!on) clearBox('roll-qr-box');
+    show('roll-qr', on);
+  }
+  // 入荷登録の終わりの「QR を出す」: 押したときに読み、いまの文字で出す（画面は移らない）
+  function closeResultQr() { state.resultQr = null; clearBox('result-qr-box'); show('result-qr', false); }
+  function openResultQr(rollId, label) {
+    if (!canAct()) return;
+    closeResultQr();
+    var q = { rollId: rollId, label: label, phase: 'loading', item: null };
+    state.resultQr = q;
+    renderResultQr();
+    callApi(withToken({ kind: 'getRoll', rollId: rollId })).then(function (r) {
+      if (!fresh(r)) return;
+      seeReply({ kind: 'getRoll', rollId: rollId }, r);
+      note(r);
+      var o = L.readOutcome(r.transport, codeOf(r));
+      if (state.resultQr !== q && o.kind !== 'expired' && o.kind !== 'reauth' && o.kind !== 'account') return; // 閉じた・別のロールを押した
+      if (o.kind === 'expired' || o.kind === 'reauth' || o.kind === 'account') { closeResultQr(); if (o.kind === 'account') state.noAutoPrompt = true; needSignin(o.text, o.kind === 'account'); renderAll(); return; }
+      var d = dataOf(r);
+      q.phase = 'failed';
+      if (o.kind === 'ok' && d && L.rollDetailComplete(d.roll, rollId)) {
+        var roll = maskRoll(d.roll, r.serial);
+        q.phase = roll.canShowQr === true && roll.fabricChecking !== true ? 'shown' : 'blocked';
+        if (q.phase === 'shown') q.item = labelItem(roll);
+      }
+      renderResultQr();
+    });
+  }
+  function renderResultQr() {
+    var q = state.resultQr;
+    show('result-qr', !!q);
+    if (!q) return;
+    setText('result-qr-title', q.label + ' の QR');
+    if (q.phase === 'shown' && !drawLabel('result-qr-box', q.item)) q.phase = 'cannot';
+    if (q.phase !== 'shown') clearBox('result-qr-box');
+    var t = { loading: '読んでいます…', blocked: Q.TEXT.noQr, failed: Q.TEXT.unconfirmed, cannot: Q.TEXT.cannotMake }[q.phase] || '';
+    setText('result-qr-note', t); show('result-qr-note', t !== '');
+    show('result-qr-save', q.phase === 'shown');
+    show('result-qr-roll', q.phase === 'blocked');
+    show('result-qr-again', q.phase === 'failed');
+  }
+
+  // ---- ラベルの一括印刷と印（段 5 の補遺 §6.3 ── 管理者だけ）----
+  // rolls: 一覧の全部（絞り込みの前。生地ごとに並べ直したもの）・epoch: 一覧と組の世代・all: 印刷済みも出すか・chosen: 選び（ロール ID）・start: 刷り始めの面・
+  // printing: 印刷の窓を開いている間のロール・confirm: 刷れたロールの確かめ [{ roll, on }]・stale: 読み直すまで使えない・ask: 失敗の答えに ID が無く、読み直した一覧で外すロールを確かめる・dropped: 外れたロールの番号・
+  // noEpoch: 読み直した返事に世代が無く、前の一覧を残している・
+  // carry: 古い一覧で照らして外した番号を、次に照らすまで出し続ける・
+  // said: いま刷った分の印の結果 { text: 文, closed: 選びが全部外れて確かめが閉じたときに替える文, seq: 結果の欄に出したときの通し番号, way: 印の答えの分かれ方, seen: 人が見る画面に出した }。結果の欄が別の操作（別の操作 ID の印を含む）の文に替わっている間は、一覧の知らせに出す ── 次に刷る・送る・確かめを閉じる・（見たあとで）開き直すまで、どちらかに必ず出ている
+  function freshLabels() { return { loaded: false, rolls: [], epoch: undefined, all: false, chosen: {}, start: 1, printing: null, confirm: null, stale: false, ask: false, dropped: [], reset: false, noEpoch: false, carry: false, said: null }; }
+  function markWaiting() { return !!state.pending && state.pending.kind === 'markLabels'; }
+  function ownWaiting() { return markWaiting() && !!state.pending.payload; } // いま刷った分の印の結果を待っている（別の操作 ID の印は、いまの確かめと関わらない ── 「刷れた」だけを止める）
+  // 「印刷する」「刷れた」を押してよい土台: 通っている管理者・読み取りの途中でない・結果を待つ操作が無い・世代の付いた新しい一覧
+  function labelsReady() { var lb = state.labels; return canAct() && isAdminNow() && !state.navLoading && !state.pending && lb.loaded && !lb.stale && typeof lb.epoch === 'number'; }
+  function clearPrint() { clear($('print-layer')); }
+  function labelShown(x) { return state.labels.all || x.labelPrintedAt === '' || x.labelDateInvalid === true; }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function chosenRolls() { var lb = state.labels; return lb.rolls.filter(function (x) { return has(lb.chosen, x.rollId) && x.labelDateInvalid !== true; }); } // 選べないロールは、選びに残っていても数えず刷らない
+  // 絞り込みで見えなくなった選びを外す（見えないものを刷らない）
+  function dropHidden() { var lb = state.labels; lb.rolls.forEach(function (x) { if (!labelShown(x)) delete lb.chosen[x.rollId]; }); }
+
+  // 管理者の導線が止まった（FORBIDDEN_ROLE・サインインの答えが現場）: 画面・選び・印の本文を捨てる。結果を待つ印は元の操作 ID で照会する（表 甲）
+  function labelsStopped() {
+    show('to-labels', false);
+    // 出ている印の結果の文から、管理者でない人には押せない「刷れた」・選び直しの案内を除く（表 甲の文に替える）
+    var said = markSaid() ? state.labels.said : null;
+    var plain = !said ? '' : said.way === 'failed' ? L.MARK_TEXT.stoppedFailed : said.way === 'unverifiable' ? L.MARK_TEXT.stoppedLost : said.way === 'notAccepted' ? said.closed || '' : '';
+    if (plain !== '') resultBad('op', plain);
+    state.labels = freshLabels();
+    state.labelsSeq += 1;
+    clearPrint();
+    renderLabels();
+    var p = state.pending;
+    if (markWaiting()) { p.payload = null; p.label = null; afterRender(function () { if (state.pending === p && !p.inflight && p.phase !== 'sending' && canAct()) checkResult(); }); }
+  }
+  function openLabels() {
+    if (!canAct() || !moveOk('listLabelRolls:')) return Promise.resolve(false);
+    state.labels.reset = state.view !== 'labels' && state.labels.confirm === null; // 開き直した: 選び・面・絞り込みを初めに戻す（確かめの途中なら保つ）
+    return readLabels();
+  }
+  // human: 人が「読み直す」を押した（読めたら、前に外れた番号を出し終える）
+  function readLabels(human) {
+    if (!canAct()) return Promise.resolve(false);
+    if (!state.adminAllowed) { msg(L.TEXT.forbidden); renderAll(); return Promise.resolve(false); }
+    var seq = state.labelsSeq;
+    state.labels.noEpoch = false;
+    state.labels.stale = true; // 新しい一覧を読めるまで、前の一覧では刷らせない・印を付けさせない（読み直しの失敗も同じ ── 段 5 の補遺 §6.3）
+    return navRead({ kind: 'listLabelRolls' }, function (r) {
+      if (!state.adminAllowed) { msg(L.TEXT.forbidden); return false; }
+      var d = dataOf(r), lb = state.labels;
+      if (!Q.listValid(d)) { readFailed({ kind: 'failed', text: Q.TEXT.unconfirmed }, 'listLabelRolls:'); return false; }
+      // 世代が無い（結果の分からない操作がある ── その対象のロールは一覧から一時的に消えうる）: 前の一覧・選び・外した印・照らしの待ちを残し、
+      // 世代の付いた一覧を読めるまで押せないままにする（§6.3「答えのあと」── Codex tg-s5-build 第1巡 B1-1）。初めて開いたときは、読むだけの一覧として出す
+      var keep = !!lb.confirm || !!lb.printing || (!lb.reset && lb.loaded && (typeof lb.epoch === 'number' || Object.keys(lb.chosen).length > 0));
+      if (typeof r.reply.epoch !== 'number' && keep) { lb.noEpoch = true; if (seq !== state.labelsSeq) state.afterNav = { fabricId: null }; showView('labels'); return true; }
+      if (lb.reset) { var kept = lb.confirm, said = lb.said; lb = state.labels = freshLabels(); lb.confirm = kept; if (said && !said.seen && said.seq !== state.resultSeq) lb.said = said; } // 見ないうちに別の操作の文に替わった印の結果は、開き直しても出す
+      lb.loaded = true;
+      lb.rolls = groupByFabric(d.rolls);
+      lb.epoch = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined; // 世代は全体の状態が通常のときだけ返る
+      lb.stale = seq !== state.labelsSeq;
+      if (lb.stale) state.afterNav = { fabricId: null }; // 送ったあとで古くなった: もう一度読む
+      // 照らす。確かめの途中は、印の結果を待つ間（送った選びを変えない）と、古くなった一覧（失敗の答えは決まったあとに読んだ一覧で照らす）を除く。
+      // 確かめを出していなければ、いつも照らす ── 見えない選びを残すと、あとの一覧で戻って 30 本を超える（Codex tg-s5-build 第2巡 B2-1）
+      if (!lb.confirm || (!lb.stale && !ownWaiting())) matchLabels(human);
+      showView('labels');
+      return true;
+    });
+  }
+  function groupByFabric(rolls) {
+    var order = [], by = {};
+    rolls.forEach(function (x) { var k = 'f:' + x.fabricId; if (!has(by, k)) { by[k] = []; order.push(k); } by[k].push(x); });
+    return order.reduce(function (a, k) { return a.concat(by[k]); }, []);
+  }
+  // 選びを新しい一覧に照らす。失敗の答えに ID が無かったとき（ask）は、外れたロールの文をここで決める
+  function matchLabels(human) {
+    var lb = state.labels, now = {};
+    lb.rolls.forEach(function (x) { now['k:' + x.rollId] = x; });
+    var names = [], lost = false;
+    var pick = Q.reconcile(Object.keys(lb.chosen), lb.rolls);
+    if (lb.confirm) {
+      var c = Q.reconcile(lb.confirm.map(function (x) { return x.roll.rollId; }), lb.rolls);
+      names = lb.confirm.filter(function (x) { return c.drop.indexOf(x.roll.rollId) >= 0; }).map(function (x) { return textOf(x.roll.rollLabel); });
+      lost = lb.confirm.some(function (x) { return x.on && c.drop.indexOf(x.roll.rollId) >= 0; });
+      lb.confirm = lb.confirm.filter(function (x) { return c.keep.indexOf(x.roll.rollId) >= 0; }).map(function (x) { return { roll: now['k:' + x.roll.rollId], on: x.on }; });
+    } else names = pick.drop.map(function (id) { return lb.chosen[id]; });
+    pick.drop.forEach(function (id) { delete lb.chosen[id]; });
+    if (!lb.confirm) dropHidden();
+    var ask = lb.ask;
+    lb.ask = false;
+    // 失敗の答えのあとの照らし: 外れたロールは印の結果の文で示す。ほかは一覧の知らせに番号を足す（自動の読み直しでは消さない。人が読み直したら出し終える）
+    if (human && !lb.carry) lb.dropped = [];
+    if (!ask) names.forEach(function (n) { if (lb.dropped.indexOf(n) < 0) lb.dropped.push(n); });
+    lb.carry = lb.stale;
+    if (ask) showDropped(names, lost);
+    closeEmptyConfirm(lost);
+  }
+  // 「刷れなかった（印を付けない）」: 確かめを閉じて一覧へ戻す。照らしの待ちと「もう一度『刷れた』を」の文も、閉じた確かめと一緒に終える（B1-3）。
+  // 印の結果を待つ間に一覧だけが新しくなっていることがあるので、いま選べるかをここで照らす（B1-2）。読み直せていないときも、最後に読めた一覧で照らす（見えない選びを残さない ── B2-1）
+  function cancelConfirm() {
+    var lb = state.labels;
+    if (ownWaiting() || !lb.confirm) return;
+    lb.confirm = null;
+    lb.ask = false;
+    if (markSaid()) result('');
+    lb.said = null;
+    matchLabels();
+    renderAll();
+  }
+  function emptied(lost) { var c = state.labels.confirm; return !!c && (c.length === 0 || (lost && confirmOn() === 0)); }
+  function confirmOn() { return (state.labels.confirm || []).filter(function (x) { return x.on; }).length; } // 確かめで印の付いた（送る）本数
+  // 選びが全部外れた: 確かめを閉じて一覧へ戻す。出ている印の結果の文は、成否を残して「刷れた」を押す案内だけを終える（B2-2）。
+  // lost: 印の付いたロールが外れた。人が印を外しておいたロールだけが残っても、送るものが無いので閉じる（残ったロールは一覧で選んだまま）
+  function closeEmptyConfirm(lost) {
+    var lb = state.labels;
+    if (!emptied(lost)) return;
+    lb.confirm = null;
+    lb.ask = false;
+    dropHidden();
+    if (lb.said && lb.said.closed) sayMark(lb.said.closed, null);
+  }
+  function markSaid() { var s = state.labels.said; return !!s && s.seq === state.resultSeq; } // いま出ている結果の文は、いまの確かめの印の文か（別の操作 ID の印の文は含まない）
+  // いま刷った分の印の結果の文を決める。結果の欄に別の操作の文が出ていれば上書きしない（renderLabels が一覧の知らせに出す）。now: いま届いた答えなので、必ず結果の欄に出す
+  function sayMark(text, closed, now) {
+    var here = now || markSaid() || $('result').textContent === '';
+    if (here) resultBad('op', text);
+    state.labels.said = { seq: here ? state.resultSeq : null, text: text, closed: closed, way: state.labels.said ? state.labels.said.way : 'failed', seen: false };
+  }
+  // 失敗の答えで外れたロールの文（names は外れたロールの番号。state.labels.confirm は外したあと）
+  function showDropped(names, lost, now) {
+    var gone = names.join('・') + ' ── 状態が変わりました。選びから外しました。' + L.MARK_TEXT.restoredFailed;
+    if (names.length === 0) sayMark(L.MARK_TEXT.rollsNone, L.MARK_TEXT.restoredFailed, now);
+    else sayMark(emptied(lost) ? gone : names.join('・') + ' ── ' + L.MARK_TEXT.rollsChanged, gone, now); // 確かめが閉じるなら「もう一度押して」と言わない
+  }
+  // 一覧が古くなった: 読み直すまで「印刷する」「刷れた」を止め、印刷の画面を出していれば読み直す
+  function labelsReread() {
+    state.labelsSeq += 1;
+    state.labels.stale = true;
+    if (state.view !== 'labels' || !canAct()) return;
+    if (state.navLoading) { state.afterNav = { fabricId: null }; return; } // 途中の読み取りのあとで読む（runAfterNav）
+    state.rereadTarget = { t: 'listLabelRolls:', nav: state.nav }; // 「読み直しています…」
+    readLabels();
+    state.rereadTarget = null;
+  }
+  function labelsSettled() { if (state.labels.loaded) labelsReread(); else state.labelsSeq += 1; } // 初めて開く途中なら、その返事を古いものとして扱う（readLabels）
+
+  // 「印刷する」: 選んだロールを一覧の順に面へ並べ、ブラウザの印刷を開く
+  function printLabels() {
+    var lb = state.labels, items = chosenRolls();
+    if (!labelsReady() || lb.confirm || lb.printing || items.length === 0 || items.length > Q.MARK_MAX) return;
+    result('');
+    lb.dropped = []; lb.said = null;
+    clearPrint();
+    var layer = $('print-layer');
+    var made = Q.sheetsOf(lb.start, items).every(function (faces) {
+      var sheet = document.createElement('div');
+      sheet.className = 'sheet';
+      layer.appendChild(sheet);
+      return faces.every(function (f) {
+        var item = labelItem(f.item), m = modulesFor(item);
+        if (!m) return false;
+        var svg = Q.svgOf(document, item, m, measureText()), at = Q.facePos(f.face);
+        svg.style.left = at.left + 'mm'; svg.style.top = at.top + 'mm'; svg.style.width = Q.SHEET.faceWidth + 'mm'; svg.style.height = Q.SHEET.faceHeight + 'mm';
+        sheet.appendChild(svg);
+        return true;
+      });
+    });
+    if (!made) { clearPrint(); resultBad('op', Q.TEXT.cannotMake); renderAll(); return; } // 1 本でも作れなければ刷らない
+    lb.printing = items;
+    renderAll();
+    window.print();
+  }
+  // 印刷の窓が閉じた（刷ったか・やめたかは分からない）: 刷れたロールの確かめを出す
+  function afterPrinted() {
+    var lb = state.labels;
+    clearPrint();
+    if (!lb.printing) return;
+    lb.confirm = lb.printing.map(function (x) { return { roll: x, on: true }; });
+    lb.printing = null;
+    if (!lb.stale) matchLabels(); // 窓を開いている間に一覧が替わっていれば、いま選べないロールを外して示す
+    renderAll();
+  }
+  // 「刷れた」: 操作 ID はここで作る
+  function sendMark() {
+    var lb = state.labels;
+    var ids = (lb.confirm || []).filter(function (x) { return x.on; }).map(function (x) { return x.roll.rollId; });
+    if (!labelsReady() || ids.length === 0 || ids.length > Q.MARK_MAX) return;
+    var operationId = L.newOperationId(lb.epoch, Date.now(), randomBytes());
+    lb.dropped = []; lb.said = null;
+    state.pending = { kind: 'markLabels', sub: state.sub, operationId: operationId, payload: { kind: 'markLabelsPrinted', operationId: operationId, rollIds: ids }, rollIds: ids.slice(), rollId: null, flagId: null, fabricId: null,
+      label: ids.length + ' 本', labelStyle: null, labelTail: '', phase: 'sending', sends: 0, seq: 0, inflight: false, transmitted: false };
+    result('');
+    sendSave();
+  }
+  // 印の答え（§6.3 の「答えの表」「分かれ方」「判じ方の順」）。どの行かは logic.js の markDecision が決め、ここは画面・選び・操作 ID を動かす
+  function applyLabelOutcome(p, o, r) {
+    var d = L.markDecision({ query: o.viaQuery === true, code: codeOf(r), data: dataOf(r), sent: p.rollIds || [], o: o, admin: isAdminNow(), body: !!p.payload });
+    var mine = !!p.payload; // いま出している確かめの印か（端末の記録から戻した印は別の操作 ID で、いまの確かめとは関わらない）
+    var text = d.text, reread = false, lb = state.labels;
+    if (d.keep) p.phase = d.way === 'resendable' && p.payload ? 'resendable' : 'unknown';
+    else {
+      state.pending = null;
+      if (d.storeKeep) storeKeep[p.operationId] = true; else delete storeKeep[p.operationId];
+    }
+    if (d.way === 'stopAdmin') { // 管理者の操作を拒まれた: 印刷の画面を閉じ、元の操作 ID で照会する（labelsStopped が始める）
+      stopAdmin();
+      text = L.USER_FORBIDDEN_TEXT;
+    } else if (d.way === 'success' || d.way === 'unverifiable' || d.way === 'restored') {
+      if (p.payload) { lb.confirm = null; lb.chosen = {}; lb.start = 1; lb.dropped = []; } // 送った選びを捨てる（戻した操作なら、いまの選びは別のもの）
+      reread = true;
+    } else if (d.way === 'notAccepted') reread = true;
+    else if (d.way === 'failed' && d.byRoll) {
+      reread = true;
+      if (d.rollIds.length === 0) lb.ask = true; // 当たったロールが分からない: 読み直した一覧で確かめる
+      else {
+        var names = (lb.confirm || []).filter(function (x) { return d.rollIds.indexOf(x.roll.rollId) >= 0; }).map(function (x) { return textOf(x.roll.rollLabel); });
+        lb.confirm = (lb.confirm || []).filter(function (x) { return d.rollIds.indexOf(x.roll.rollId) < 0; });
+        d.rollIds.forEach(function (id) { delete lb.chosen[id]; });
+        showDropped(names, true, true);
+        closeEmptyConfirm(true);
+        text = null;
+      }
+    } else if (d.way === 'failed' && lb.confirm && Q.reconcile(lb.confirm.map(function (x) { return x.roll.rollId; }), lb.rolls).drop.length > 0) reread = true; // 待つ間に一覧が替わっていた: 外れたロールを示すまで押せない（§6.3 の終わりの決まり）
+    if (text !== null) {
+      resultAs('op', text);
+      // いま刷った分の結果として持つ（決まっていない答え・管理者でなくなったあとの答えは持たない）。別の操作 ID の印の文は持たない ── いまの確かめの照らし・閉じる操作で替えない・消さない（Codex tg-s5-build 第3巡 B3-1）
+      if (mine) state.labels.said = d.keep || d.way === 'stopped' ? null : { seq: state.resultSeq, text: text, closed: d.closedText, way: d.way, seen: false };
+      if (d.bad) markBad(); else if (d.way === 'success' || d.way === 'stopped') markOk();
+    }
+    if (d.way === 'signin') { if (o.auth === 'account') state.noAutoPrompt = true; needSignin(o.text, o.auth === 'account'); } else msg('');
+    if (d.way === 'success') {
+      var seqNow = state.resultSeq;
+      setTimeout(function () { if (state.resultSeq === seqNow) { if (markSaid()) state.labels.said = null; result(''); renderAll(); } }, SUCCESS_SHOW_MS);
+    }
+    if (reread) labelsReread();
+    if (d.queryNow) checkResult(); // 管理者でなくなったあとに届いた答え: 操作 ID を持ったまま照会する
+    nextAside();
+    renderAll();
+  }
+
+  // 一覧の行（チェックの欄・番号・入荷日・印刷の日）。印と押せる・押せないは syncChecks が合わせる
+  function labelRow(x, on) {
+    var lab = document.createElement('label'); lab.className = 'check';
+    var box = document.createElement('input'); box.type = 'checkbox'; box.setAttribute('data-roll', x.rollId);
+    box.addEventListener('change', function () { on(box.checked === true); });
+    lab.appendChild(box);
+    var add = function (text, cls) { if (text === '') return; var s = document.createElement(cls === null ? 'strong' : 'span'); if (cls) s.className = cls; s.textContent = text; lab.appendChild(s); };
+    add(textOf(x.rollLabel), null);
+    add(textOf(x.receivedDate) === '' ? '' : '入荷 ' + textOf(x.receivedDate), 'sub');
+    if (x.labelDateInvalid === true) add('印刷の日時を読めません（確認の一覧で確かめてください）', 'tag amber');
+    else if (x.labelPrintedAt !== '') add('印刷済み ' + Q.printedText(x.labelPrintedAt), 'tag gray');
+    return { el: lab, box: box, id: x.rollId, bad: x.labelDateInvalid === true };
+  }
+  function drawRows(listId, rolls, on) {
+    var ul = $(listId), rows = [], li = null, fid = null;
+    clear(ul);
+    rolls.forEach(function (x) {
+      if (li === null || fid !== x.fabricId) {
+        fid = x.fabricId;
+        li = document.createElement('li');
+        var t = document.createElement('h3'); t.textContent = textOf(x.fabricName) === '' ? '（生地名なし）' : textOf(x.fabricName); li.appendChild(t);
+        var sub = [textOf(x.color), textOf(x.supplier)].filter(function (s) { return s !== ''; }).join(' ・ ');
+        if (sub !== '') { var s2 = document.createElement('p'); s2.className = 'sub'; s2.textContent = sub; li.appendChild(s2); }
+        ul.appendChild(li);
+      }
+      var row = labelRow(x, function (v) { on(x, v); });
+      li.appendChild(row.el);
+      rows.push(row);
+    });
+    return rows;
+  }
+  var labelRows = { pickKey: null, pick: [], confKey: null, conf: [] }; // 出している行（中身が替わったときだけ描き直す）
+  function renderLabels() {
+    var lb = state.labels;
+    var conf = lb.confirm, waiting = ownWaiting(), ready = labelsReady();
+    $('labels-f-new').checked = !lb.all; $('labels-f-all').checked = lb.all;
+    $('labels-start').value = String(lb.start);
+    // 選ぶ一覧
+    var visible = conf ? [] : lb.rolls.filter(labelShown);
+    if (labelRows.pickKey === null || labelRows.pickKey.length !== visible.length || visible.some(function (x, i) { return labelRows.pickKey[i] !== x; })) {
+      labelRows.pickKey = visible;
+      labelRows.pick = drawRows('labels-list', visible, function (x, v) {
+        var now = state.labels;
+        if (v && chosenRolls().length < Q.MARK_MAX) { now.chosen[x.rollId] = textOf(x.rollLabel); now.dropped = now.dropped.filter(function (n) { return n !== textOf(x.rollLabel); }); } else delete now.chosen[x.rollId];
+        renderLabels();
+      });
+    }
+    var n = chosenRolls().length;
+    labelRows.pick.forEach(function (w) { var on = has(lb.chosen, w.id) && !w.bad; w.box.checked = on; w.box.disabled = w.bad || !!lb.printing || (!on && n >= Q.MARK_MAX); });
+    setText('labels-count', n + ' 本 ／ ' + Q.sheetCount(lb.start, n) + ' 枚');
+    var empty = !conf && lb.loaded && visible.length === 0 ? (lb.all ? '印刷できるロールがありません' : '未印刷のロールはありません') : '';
+    setText('labels-empty', empty); show('labels-empty', empty !== '');
+    $('labels-print').disabled = !ready || n === 0 || !!lb.printing;
+    // 刷れたロールの確かめ
+    var cr = conf ? conf.map(function (x) { return x.roll; }) : [];
+    if (labelRows.confKey === null || labelRows.confKey.length !== cr.length || cr.some(function (x, i) { return labelRows.confKey[i] !== x; })) {
+      labelRows.confKey = cr;
+      labelRows.conf = drawRows('labels-confirm-list', cr, function (x, v) {
+        (state.labels.confirm || []).forEach(function (c) { if (c.roll.rollId === x.rollId && !ownWaiting()) c.on = v; });
+        renderLabels();
+      });
+    }
+    var onCount = 0;
+    labelRows.conf.forEach(function (w, i) { var c = conf[i]; if (c.on) onCount += 1; w.box.checked = c.on; w.box.disabled = waiting; });
+    show('labels-pick', !conf); show('labels-pick-dock', !conf);
+    show('labels-confirm', !!conf); show('labels-confirm-dock', !!conf);
+    $('labels-done').disabled = !ready || onCount === 0;
+    $('labels-cancel').disabled = waiting;
+    // 使えない理由と、外れたロール
+    var reading = state.navLoading && state.navTarget === 'listLabelRolls:';
+    var notes = [];
+    if (lb.dropped.length > 0) notes.push(lb.dropped.join('・') + ' ── 状態が変わったため、選びから外しました');
+    if (lb.said && !markSaid()) { notes.push('いま刷った分: ' + lb.said.text); if (state.view === 'labels') lb.said.seen = true; }
+    if (lb.loaded && !reading) {
+      if (state.pending) { if (state.pending.phase !== 'sending') notes.push(Q.TEXT.waiting); }
+      else if (lb.stale) { if (lb.noEpoch) notes.push(Q.TEXT.noEpoch); notes.push(Q.TEXT.notReread); }
+      else if (typeof lb.epoch !== 'number') notes.push(Q.TEXT.noEpoch);
+    }
+    setText('labels-note', notes.join('\n')); show('labels-note', notes.length > 0);
+    $('labels-reload').disabled = !canAct() || state.navLoading;
+  }
+
   // ---- 帯・詳しく・版の印 ----
   // 結果を確かめていない保存の帯（どの画面でも出す ── AC-U-W-8・AC-U-Q-6〜Q-8・AC-U-Q-12）
   function renderPendingBar() {
@@ -2961,7 +3591,7 @@
   function renderFooter() {
     setText('version', '画面 ' + L.UI_VERSION + '　受け口 ' + (state.last.v || '─'));
   }
-  function renderAll() { renderTopbar(); refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'users') renderUsers(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); fitDock(); }
+  function renderAll() { renderTopbar(); refreshResultName(); renderRoll(); renderIntake(); if (state.view === 'users') renderUsers(); renderScan(); renderLabels(); if (state.view === 'fabric') { renderFabricButtons(); renderPhotoButtons(); } if (state.view === 'master') renderMaster(); pumpPhotos(); storeSync(); renderPendingBar(); renderNotice(); renderHistoryButtons(); renderFlags(); renderDetails(); fitDock(); }
 
   // 失敗と決まった保存の知らせ（C-2 の 1-2）。そのロールを開くまで残す。どの保存かは、受け口がサインインを通している間だけ出す
   function renderNotice() {
@@ -3019,10 +3649,12 @@
     if (a.kind === 'fabricRegister') return true; // 登録は生地 ID が決まる前（対象は結果で分かる）
     if (L.isS4Kind(a.kind)) return typeof a.fabricId === 'string' && a.fabricId !== ''; // 段 4 の 7 つは生地を対象に（段 4 の補遺 §7）
     if (a.kind === 'userAdd') return true; // 足すは相手の ID が決まる前
+    if (a.kind === 'markLabels') return Array.isArray(a.rollIds) && a.rollIds.length >= 1 && a.rollIds.length <= Q.MARK_MAX && a.rollIds.every(function (x) { return typeof x === 'string' && x !== '' && x.length <= 64; }) && a.rollIds.every(function (x, i) { return a.rollIds.indexOf(x) === i; }); // 印: 送った並び。空でない・64 字まで・重なりなし（段 5 の補遺 §6.3）
     if (a.kind === 'userEdit') return typeof a.userId === 'string' && a.userId !== ''; // 直すは相手の利用者 ID（段 4 の補遺 第3部 §40）
     return true;
   }
-  function storeItem(a) { if (L.isUserKind(a.kind)) return { sub: a.sub, operationId: a.operationId, kind: a.kind, label: null, rollId: null, userId: a.kind === 'userEdit' ? a.userId || null : null }; // 利用者は操作 ID・本人・種類・対象だけ（名前も残さない ── §40）
+  function storeItem(a) { if (a.kind === 'markLabels') return { sub: a.sub, operationId: a.operationId, kind: a.kind, rollIds: a.rollIds }; // 印は操作 ID・本人・種類・rollIds だけ
+    if (L.isUserKind(a.kind)) return { sub: a.sub, operationId: a.operationId, kind: a.kind, label: null, rollId: null, userId: a.kind === 'userEdit' ? a.userId || null : null }; // 利用者は操作 ID・本人・種類・対象だけ（名前も残さない ── §40）
     var o = { sub: a.sub, operationId: a.operationId, kind: a.kind, label: a.label || null, rollId: a.rollId || null }; if (a.kind === 'resolve') o.flagId = a.flagId || null; if (L.isS4Kind(a.kind)) o.fabricId = a.fabricId || null; if (isRetireKind(a.kind)) { o.version = typeof a.version === 'number' ? a.version : null; if (a.kind === 'retire') o.mode = a.mode || null; } return o; } // 廃棄・取消・戻しは更新番号と mode だけを足す（理由の文は残さない ── §29.1） // 本文（写真の画像を含む）は残さない
   function storeHas(st, id) { try { return st.getItem(STORE_PREFIX + id) !== null; } catch (e) { return null; } } // 読めなければ null
   function storeSync() {
@@ -3082,7 +3714,7 @@
       if (storeDone[a.operationId] || (state.pending && state.pending.operationId === a.operationId)) return; // このページが手放した・いま待っている
       if (state.aside.some(function (x) { return x.operationId === a.operationId; })) return;
       storeTracked[a.operationId] = 'loaded'; // 読んだ項目は書き戻さず、このページが照会して結果が決まったら消す
-      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: a.kind, label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, flagId: typeof a.flagId === 'string' ? a.flagId : null, fabricId: typeof a.fabricId === 'string' ? a.fabricId : null, version: isRetireKind(a.kind) ? a.version : null, mode: a.kind === 'retire' ? a.mode : null, userId: typeof a.userId === 'string' ? a.userId : null, fromStore: true });
+      state.aside.push({ sub: a.sub, operationId: a.operationId, kind: a.kind, label: typeof a.label === 'string' ? a.label : null, rollId: typeof a.rollId === 'string' ? a.rollId : null, flagId: typeof a.flagId === 'string' ? a.flagId : null, fabricId: typeof a.fabricId === 'string' ? a.fabricId : null, version: isRetireKind(a.kind) ? a.version : null, mode: a.kind === 'retire' ? a.mode : null, userId: typeof a.userId === 'string' ? a.userId : null, rollIds: a.kind === 'markLabels' ? a.rollIds : null, fromStore: true });
     });
   }
 
@@ -4228,6 +4860,30 @@
     $('users-new').addEventListener('click', openUserAdd);
     $('uf-cancel').addEventListener('click', function () { if (state.pending && L.isUserKind(state.pending.kind)) return; closeUserForm(); renderAll(); });
     $('uf-send').addEventListener('click', sendUser);
+    // 段 5: QR の読み取り・ラベルの印刷・QR の表示
+    $('to-scan').addEventListener('click', openScan);
+    $('scan-back').addEventListener('click', function () { loadList(); });
+    $('scan-to-list').addEventListener('click', function () { loadList(); });
+    $('scan-again').addEventListener('click', function () { if (canAct() && !state.navLoading) startCamera(); });
+    $('scan-open').addEventListener('click', openByLabel);
+    $('scan-label').addEventListener('input', function () { state.scan.labelNote = ''; renderScan(); });
+    $('scan-label').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) openByLabel(); });
+    $('to-labels').addEventListener('click', function () { openLabels(); });
+    $('labels-back').addEventListener('click', function () { loadList(); });
+    $('labels-reload').addEventListener('click', function () { if (canAct() && !state.navLoading) readLabels(true); });
+    ['labels-f-new', 'labels-f-all'].forEach(function (id) { $(id).addEventListener('change', function () { state.labels.all = $('labels-f-all').checked === true; dropHidden(); renderLabels(); fitDock(); }); });
+    $('labels-start').addEventListener('change', function () { state.labels.start = Math.min(6, Math.max(1, Number($('labels-start').value) || 1)); renderLabels(); });
+    $('labels-print').addEventListener('click', printLabels);
+    $('labels-done').addEventListener('click', sendMark);
+    $('labels-cancel').addEventListener('click', cancelConfirm);
+    $('roll-qr-open').addEventListener('click', function () { var roll = state.roll; if (!roll) return; state.rollQr = state.rollQr === roll.rollId ? null : roll.rollId; renderRoll(); });
+    $('roll-qr-save').addEventListener('click', function () { var b = $('roll-qr-box'); if (state.rollQr && b.zcItem) savePng(b.zcItem); });
+    $('result-qr-save').addEventListener('click', function () { var b = $('result-qr-box'); if (state.resultQr && b.zcItem) savePng(b.zcItem); });
+    $('result-qr-roll').addEventListener('click', function () { var q = state.resultQr; if (q) openRoll(q.rollId); });
+    $('result-qr-again').addEventListener('click', function () { var q = state.resultQr; if (q) openResultQr(q.rollId, q.label); });
+    $('result-qr-close').addEventListener('click', closeResultQr);
+    window.addEventListener('afterprint', afterPrinted);
+    takeEntry();
     $('master-back').addEventListener('click', function () { loadList(); });
     $('master-reload').addEventListener('click', function () { if (canAct() && !state.navLoading) readMaster(); });
     $('master-new').addEventListener('click', openRegisterForm);
@@ -4311,7 +4967,7 @@
     $('intake-edit').addEventListener('click', intakePrev);
     $('intake-send').addEventListener('click', sendRegister);
     // ページが前に戻ったとき、待ちの上限を過ぎた呼び出しを、その場でやめる（AC-U-I-9）
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') expireOverdueCalls(); });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') expireOverdueCalls(); else if (state.view === 'scan') { stopCamera(); renderScan(); } }); // 裏に回ったらカメラを止める（表に戻っても自動では求めない）
     var radios = document.getElementsByName('save-type');
     for (var i = 0; i < radios.length; i++) {
       radios[i].addEventListener('change', function (e) { var dr = state.roll && draftOf(state.roll.rollId); if (dr && !editLocked() && !rollPending(state.roll.rollId)) { dr.chosen = e.target.value; } renderRoll(); });
