@@ -180,6 +180,8 @@
     #pending-bar { background: var(--amber-soft); color: var(--amber); }
     #pending-bar button { margin: 6px 6px 0 0; }
     .notice { border-radius: 9px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); }
+    button.jobs-band { display: block; width: 100%; margin: 8px 0; text-align: left; border: 0; border-radius: 9px; padding: 10px 12px; min-height: 44px; background: var(--amber-soft); color: var(--amber); font-weight: 700; white-space: pre-line; } /* 夜の処理の注意の帯（段 6 の補遺 第1部 §6.3。色は結果を待つ帯と同じ） */
+    .jobs-warn { color: var(--amber); font-weight: 700; }
     .sending { font-weight: 800; margin-left: 4px; }
 
     /* 履歴（E-42） */
@@ -191,9 +193,9 @@
     ul.hist li > button { margin-top: 6px; display: block; margin-left: auto; } /* 戻すボタンはカードの右下（E-42・M-35） */
 
     /* 管理者の画面（E-40・E-41） */
-    #master-list > li, #admin-list > li, #flag-list > li, #users-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+    #master-list > li, #admin-list > li, #flag-list > li, #users-list > li, #jobs-list > li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-    #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #users-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
+    #master-list > li > div, #admin-list > li > div, #flag-list > li > div, #users-list > li > div, #jobs-list > li > div, #master-list > li > p, #admin-list > li > p, #flag-list > li > p { flex-basis: 100%; }
     #master-list > li > [data-act="retire"] { margin-left: auto; }
 
     /* QR の読み取り（段 5 ── モックの QR の画面の色と形） */
@@ -293,6 +295,7 @@
   <section id="view-list" hidden>
     <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
     <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button><button type="button" id="to-labels" hidden>ラベルの印刷</button></div>
+    <button type="button" id="jobs-band" class="jobs-band" hidden></button>
     <div>
       <p class="eyebrow">FABRIC INVENTORY</p>
       <h1 id="list-heading">生地を探す</h1>
@@ -559,6 +562,9 @@
       <div class="row"><button type="button" id="flag-cancel">やめる</button>
       <button type="button" id="flag-send" class="primary">確認済みにする</button></div>
     </div>
+    <h2 id="jobs-heading">夜の処理</h2>
+    <p id="jobs-note" class="muted" hidden></p>
+    <ul id="jobs-list" class="rows"></ul>
   </section>
 
   <section id="view-deletewait" hidden>
@@ -567,6 +573,7 @@
     <div class="row"><button type="button" id="dw-reload">読み直す</button></div>
     <p id="dw-note" class="muted" hidden></p>
     <ul id="dw-list" class="list"></ul>
+    <p id="dw-unidentified" class="muted" hidden></p>
   </section>
 
   <section id="view-master" hidden>

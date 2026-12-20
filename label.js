@@ -64,6 +64,17 @@
     cannotMake: 'QR を作れません。管理者に知らせてください',
   };
 
+  /**
+   * 照合・番号の「削除済み」の文（段 6 の補遺 第1部 §7.1）。受け口が添えた番号と削除した日（日本時間の日）を出す。番号が無ければ日付だけ、日付が読めなければ番号だけ、どちらも無ければ今の文。
+   */
+  function deletedText(d) {
+    var parts = [];
+    if (d && typeof d.rollLabel === 'string' && d.rollLabel !== '') parts.push(d.rollLabel);
+    var m = d && typeof d.deletedAt === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/.exec(d.deletedAt) : null;
+    if (m) parts.push(m[1] + '年' + Number(m[2]) + '月' + Number(m[3]) + '日に削除');
+    return parts.length === 0 ? TEXT.deleted : TEXT.deleted.replace(/。$/, '') + '（' + parts.join('・') + '）';
+  }
+
   // ---- QR の中身 ----
 
   function pageUrlOk(u) { return typeof u === 'string' && /^https?:\/\/[^?#\s]+$/.test(u); }
@@ -305,7 +316,7 @@
 
   return {
     TEXT: TEXT, MARK_MAX: MARK_MAX, SHEET: SHEET, BOX: BOX, QR_VERSION: QR_VERSION,
-    qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, rollLabelOf: rollLabelOf,
+    deletedText: deletedText, qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, rollLabelOf: rollLabelOf,
     facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
     measurer: measurer, svgOf: svgOf, canvasOf: canvasOf, listValid: listValid, reconcile: reconcile, printedText: printedText, valueText: valueText,
   };

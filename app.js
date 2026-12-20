@@ -105,7 +105,8 @@
     histRoll: null, // ロールの履歴の窓と続き { rollId, window, unavailable, last（いちばん古く出した行の ID）, more }（段 3 の補遺 §8.1）
     retire: null, // 廃棄・取消・戻しの入力 { rollId, mode（discard・cancel・unretire）, reason }（段 4 の補遺 第2部 §29）
     rollFrom: null, // ロール詳細の「戻る」の先（'deletewait' なら削除待ちの一覧 ── §29.1）
-    dw: { items: [], loaded: false }, // 削除待ちの一覧の行（§26）
+    dw: { items: [], unidentified: 0, loaded: false }, // 削除待ちの一覧の行（§26）と、ID を読めないロールの本数（段 6 の補遺 第1部 §7.4）
+    jobs: { seq: 0, notice: null, noticeSerial: 0, data: null, note: '', jump: false }, // 夜の処理（段 6 の補遺 第1部 §6.3 ── 管理者だけ）: 帯の材料と、欄の中身
     restore: null, // 復元の入力 { rollId, targetHistoryId, data（プレビューの返事）, loading, problem, reason, seq }（§8.4）
     flags: { seq: 0, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }, // 要確認の印の一覧（§8.2）と、確認済みにする入力 form: { flagId, label }
     // 段 4: 生地マスタ（管理者 ── 段 4 の補遺 第1部 §8.1・§8.5）: 一覧（廃止も）・種類の選択肢・世代・入力 form: { mode: 'register'|'edit', fabricId, version, base, epoch, label, problems }
@@ -572,6 +573,7 @@
     if (!(state.pending && state.pending.kind === 'resolve')) state.flags.form = null;
     clear($('flag-list'));
     renderFlags();
+    clearJobs(false);
   }
   function denyAdmin() {
     state.adminAllowed = false;
@@ -910,6 +912,7 @@
       show('to-users', state.adminAllowed); // 利用者（段 4 の補遺 第3部 §38 ── 管理者だけ）
       show('to-labels', state.adminAllowed); // ラベルの印刷（段 5 の補遺 §6.3 ── 管理者だけ。端末では出し分けない）
       show('to-deletewait', state.adminAllowed); // 削除待ち（段 4 の補遺 第2部 §31 の 5 ── 管理者だけ）
+      renderJobsBand();
       showView('list');
       applySearch();
   }
@@ -1438,7 +1441,7 @@
     var roll = state.roll;
     if (!L.canSave(saveState())) return;
     var dr = draftOf(roll.rollId);
-    var zero = L.zeroConfirmText(dr.adjusted); // 0 m で保存する前に確かめる（C0 ③ 3-3 ── 戻せないことを押す前に知らせる）
+    var zero = L.zeroConfirmText(dr.adjusted, roll.deleteWaitDays); // 0 m で保存する前に確かめる（C0 ③ 3-3 ── 戻せないことを押す前に知らせる）
     if (zero && !window.confirm(zero)) return;
     var operationId = L.newOperationId(state.rollEpoch, Date.now(), randomBytes());
     var payload = L.savePayload({ operationId: operationId, roll: roll, adjusted: dr.adjusted, chosen: dr.chosen, reason: dr.reason });
@@ -2040,6 +2043,7 @@
       show('admin-empty', ops.length === 0);
       showView('admin');
       loadFlags(); // 要確認の印の一覧（§8.2）
+      loadJobs(); // 夜の処理（段 6 の補遺 第1部 §6.3）
     });
   }
 
@@ -2465,6 +2469,7 @@
   function seeReply(body, r) {
     if (!fresh(r) || codeOf(r) !== 'OK') return false;
     var d = dataOf(r) || {};
+    if (body.kind === 'listFabrics' || body.kind === 'signin') seeJobsNotice(d, r.serial);
     if (body.kind === 'listFabrics' || body.kind === 'signin') return seeFabrics(Array.isArray(d.fabrics) ? d.fabrics : [], r.serial, true);
     if (LABEL_READS.indexOf(body.kind) >= 0) { // 照合・番号で引く: ロールが返ったときは getRoll と同じに扱う（段 5 の補遺 §6.1）
       if (body.kind === 'listLabelRolls' || d.match !== 'roll' || !d.roll || (body.kind === 'findRollByLabel' && d.roll.rollLabel !== body.rollLabel)) return false;
@@ -3134,7 +3139,7 @@
         return receiveRoll(id, d, r, at);
       }
     } else if (d.match === 'mismatch') text = Q.TEXT.mismatch;
-    else if (d.match === 'deleted') text = Q.TEXT.deleted;
+    else if (d.match === 'deleted') text = Q.deletedText(d);
     else if (d.match === 'not_found') text = Q.TEXT.notFound;
     msg(text, 'read', 'bad');
     return false;
@@ -3906,7 +3911,7 @@
 
   // ---- ロールの丸ごとの廃棄・誤登録の取消・その戻し（段 4 の補遺 第2部 §29・§29.1）----
   function isRetireKind(kind) { return kind === 'retire' || kind === 'unretire'; }
-  function freshDw() { return { items: [], loaded: false }; }
+  function freshDw() { return { items: [], unidentified: 0, loaded: false }; }
   // 閉じていた欄を開いたら、欄の頭まで送る（基準 AC-U-DW-4 ── 生地マスタの欄と同じ作り。ロール詳細へ移ってきたときは移りの送り位置のまま）
   function scrollOnOpen(id, on, done) {
     if (!on || !$(id).hidden || state.scrollMoving === state.view) return;
@@ -3984,7 +3989,7 @@
     var rt = state.retire, roll = state.roll;
     if (!rt || !roll || roll.rollId !== rt.rollId || retireLocked() || !L.retireReasonOk(rt.mode, rt.reason) || typeof roll.version !== 'number') return;
     if (rt.mode === 'unretire' ? roll.canUnretire !== true : roll.canRetire !== true) return;
-    if (!window.confirm(L.retireForm(rt.mode).confirm)) return; // 確かめの窓（§29 ── ★ 文は案）
+    if (!window.confirm(L.retireConfirmText(rt.mode, roll.deleteWaitDays))) return; // 確かめの窓（§29 ── ★ 文は案）
     var operationId = L.newOperationId(state.rollEpoch, Date.now(), randomBytes());
     var payload = L.retirePayload(operationId, roll, rt.mode, rt.reason);
     var kind = rt.mode === 'unretire' ? 'unretire' : 'retire';
@@ -4019,7 +4024,8 @@
       if (!state.adminAllowed) { msg(L.TEXT.forbidden); return false; }
       var d = dataOf(r);
       if (!L.deleteWaitDataValid(d)) { readFailed(L.readOutcome('unexpected')); return false; }
-      state.dw = { items: d.rolls, loaded: true };
+      var dwRows = L.deleteWaitRows(d);
+      state.dw = { items: dwRows.items, unidentified: dwRows.unidentified, loaded: true };
       showView('deletewait');
       renderDeleteWait();
       return true;
@@ -4049,9 +4055,83 @@
       li.appendChild(b);
       list.appendChild(li);
     });
-    var note = dw.loaded && dw.items.length === 0 ? '削除待ちのロールはありません' : '';
+    var note = dw.loaded && dw.items.length === 0 && dw.unidentified === 0 ? '削除待ちのロールはありません' : '';
     setText('dw-note', note);
     show('dw-note', note !== '');
+    var odd = L.unidentifiedText(dw.unidentified); // ID を読めないロール: 押せる行にせず、本数だけ
+    setText('dw-unidentified', odd);
+    show('dw-unidentified', odd !== '');
+  }
+
+  // ---- 夜の処理（段 6 の補遺 第1部 §6.3 ── 管理者だけ）----
+  // 一覧の上の注意の帯の材料は、サインインと生地一覧の返事に添えてある（往復を増やさない）。新しい要求の返事だけを使う
+  function seeJobsNotice(d, serial) {
+    if (serial < state.jobs.noticeSerial) return;
+    state.jobs.noticeSerial = serial;
+    state.jobs.notice = d.jobsNotice || null; // 添えていない返事（現場・古い受け口）: 帯を出さない
+    renderJobsBand();
+  }
+  function renderJobsBand() {
+    var texts = state.adminAllowed ? L.jobsNoticeTexts(state.jobs.notice) : [];
+    setText('jobs-band', texts.length ? texts.join('\n') + '\n（押すと「夜の処理」を開きます）' : '');
+    show('jobs-band', texts.length > 0);
+  }
+  // 欄の中身を消す。all: 帯の材料も消す（本人の区切り・管理者の操作を拒まれた）
+  function clearJobs(all) {
+    var j = state.jobs;
+    j.seq += 1; j.data = null; j.note = '';
+    if (all || !state.adminAllowed) { j.notice = null; j.jump = false; }
+    renderJobs();
+    renderJobsBand();
+  }
+  function loadJobs() {
+    var j = state.jobs;
+    if (!canAct() || state.view !== 'admin') return Promise.resolve(false);
+    j.seq += 1;
+    var seq = j.seq;
+    j.note = '夜の処理の記録を読んでいます…';
+    renderJobs();
+    return callApi(withToken({ kind: 'listJobs' })).then(function (r) {
+      if (!fresh(r) || j.seq !== seq || state.view !== 'admin') return false;
+      note(r);
+      var o = L.readOutcome(r.transport, codeOf(r));
+      var d = dataOf(r);
+      if (o.kind === 'ok' && !L.jobsDataValid(d)) o = L.readOutcome('unexpected');
+      if (o.kind !== 'ok') {
+        j.note = '夜の処理の記録を読めませんでした。' + o.text;
+        if (o.kind === 'expired' || o.kind === 'reauth') needSignin(o.text);
+        else if (o.kind === 'forbidden') denyAdmin();
+        renderAll();
+        renderJobs();
+        return false;
+      }
+      j.data = d;
+      j.note = d.skippedRows > 0 ? '読めない記録が ' + String(d.skippedRows) + ' 行あります' : '';
+      if (d.notice) j.notice = d.notice;
+      renderJobs();
+      if (j.jump) { // 帯から開いた: 欄の頭まで送る（1 回だけ）
+        j.jump = false;
+        afterRender(function () { var el = $('jobs-heading'); if (state.view === 'admin' && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' }); });
+      }
+      return true;
+    });
+  }
+  function renderJobs() {
+    var ul = $('jobs-list');
+    clear(ul);
+    (state.jobs.data ? L.jobsLines(state.jobs.data) : []).forEach(function (x) {
+      var li = document.createElement('li');
+      var div = document.createElement('div');
+      div.style.padding = '6px 10px';
+      var add = function (tag, text, cls) { var e = document.createElement(tag); e.textContent = text; e.style.display = 'block'; if (cls) e.className = cls; div.appendChild(e); };
+      add('strong', x.title);
+      x.warn.forEach(function (t) { add('span', t, 'jobs-warn'); });
+      x.lines.forEach(function (t) { add('span', t, 'sub'); });
+      li.appendChild(div);
+      ul.appendChild(li);
+    });
+    setText('jobs-note', state.jobs.note);
+    show('jobs-note', state.jobs.note !== '');
   }
 
   // ---- 復元（段 3 の補遺 §8.3・§8.4・§10.1） ----
@@ -4858,10 +4938,11 @@
     $('list-search').addEventListener('input', function () { applySearch(); });
     if (window.addEventListener) window.addEventListener('resize', fitDock);
     $('list-reload').addEventListener('click', function () { loadList(); });
-    $('to-admin').addEventListener('click', function () { openAdmin(); });
+    $('to-admin').addEventListener('click', function () { state.jobs.jump = false; openAdmin(); }); // 帯から開けなかったあとの印を残さない
     $('fabric-back').addEventListener('click', function () { loadList(); });
     $('roll-back').addEventListener('click', function () { if (state.rollFrom === 'deletewait' && state.adminAllowed) openDeleteWait(); else if (state.fabricId) openFabric(state.fabricId); else loadList(); }); // 削除待ちの一覧から開いたら一覧へ戻って読み直す（§29.1）
     $('to-deletewait').addEventListener('click', function () { openDeleteWait(); });
+    $('jobs-band').addEventListener('click', function () { if (!canAct()) return; state.jobs.jump = true; openAdmin(); }); // 夜の処理の注意の帯
     $('dw-back').addEventListener('click', function () { loadList(); });
     $('dw-reload').addEventListener('click', function () { readDeleteWait(); });
     $('retire-discard-open').addEventListener('click', function () { openRetire('discard'); });

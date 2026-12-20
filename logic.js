@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s5-2'; // 計画 zc-2026-12-s5 の C4（ラベルに載せる項目・右上の「QRを読む」・待つ間の動き）。前は ui-s5-1: 計画 zc-2026-12-s5 の C2（QR の読み取り・ラベルの印刷・QR の表示）。前は ui-s4d-2: 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s6a-1'; // 計画 zc-2026-12-s6a の C3（夜の処理の欄と注意の帯・削除済みの番号と日付・削除待ちの日数を設定から・ID を読めない行の本数）。前は ui-s5-2: 計画 zc-2026-12-s5 の C4（ラベルに載せる項目・右上の「QRを読む」・待つ間の動き）。前は ui-s5-1: 計画 zc-2026-12-s5 の C2（QR の読み取り・ラベルの印刷・QR の表示）。前は ui-s4d-2: 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -1055,16 +1055,21 @@
   function defaultChosen(current, adjusted, chosen) {
     return typeof current === 'number' && typeof adjusted === 'number' && adjusted < current && chosen !== 'use' && chosen !== 'discard' ? 'use' : chosen;
   }
+  /** 「N 日後に削除されます」の文（段 6 の補遺 第1部 §7.2）。日数は受け口が返した設定の値（ロールの deleteWaitDays）。読めない・古い受け口のときは日数を言わない。 */
+  function deletedAfterText(waitDays) {
+    return (nonNegInt(waitDays) && waitDays >= 1 ? String(waitDays) + ' 日後' : '一定の日数のあと') + 'に削除されます。';
+  }
   /** 0 m で保存するときに確かめる文（C0 ③ 3-3）。0 m でなければ null。 */
-  function zeroConfirmText(adjusted) {
-    return adjusted === 0 ? '0 m で保存すると使用済み（削除待ち）になり、一覧から外れます。30 日後に削除されます。よろしいですか？' : null; // 段 4 の補遺 第2部 §29（C0 4 C ── 働きに合わせる。基準 AC-U-DW-6 で見た目の基準 E-25 を直した）。前は 2026-12-17 ユーザーの指示の文
+  function zeroConfirmText(adjusted, waitDays) {
+    return adjusted === 0 ? '0 m で保存すると使用済み（削除待ち）になり、一覧から外れます。' + deletedAfterText(waitDays) + 'よろしいですか？' : null; // 段 4 の補遺 第2部 §29（C0 4 C ── 働きに合わせる。基準 AC-U-DW-6 で見た目の基準 E-25 を直した）。前は 2026-12-17 ユーザーの指示の文
   }
   var HIST_TYPE = { use: '使用', discard: '廃棄', correction: '訂正', receive: '入荷', initial_correction: '入荷時長さの訂正', attribute_change: '属性変更', restore: '復元',
     // 段 4（段 4 の補遺 §5.4・§8.4）
     fabric_register: '生地の登録', fabric_edit: '生地の変更', fabric_retire: '生地の廃止', fabric_unretire: '廃止の取り消し',
     photo_add: '写真の登録', photo_replace: '写真の差し替え', photo_delete: '写真の削除', photo_restore: '写真の戻し', photo_purge: '写真の消去',
     // 段 4 の補遺 第2部（基準 AC-U-DW-9 ── ★ 名前は案）
-    retire_discard: '丸ごと廃棄', retire_cancel: '誤登録の取消', unretire: '廃棄・取消の戻し' };
+    retire_discard: '丸ごと廃棄', retire_cancel: '誤登録の取消', unretire: '廃棄・取消の戻し',
+    auto_delete: '自動削除' }; // 段 6 の補遺 第1部 §7.3
   var FABRIC_COLS = ['maker_item_no', 'fabric_name', 'color', 'default_supplier', 'standard_length_units', 'note']; // 生地の変更の changedFields の列（受け口 17_fabric.gs）
   var FABRIC_COL_LABEL = { maker_item_no: '品番', fabric_name: '生地名', color: 'カラー', default_supplier: '仕入先', standard_length_units: '標準の長さ', note: '備考' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
@@ -1159,6 +1164,7 @@
   function historyDataComplete(d) { return !!d && Array.isArray(d.items); }
   var OP_KIND = { save_remaining: '残量の保存', bind_subject: '初めのサインイン', register_user: '利用者の追加', edit_user: '利用者の変更', register_rolls: '入荷登録', correct_initial_length: '入荷時長さの訂正', edit_roll_info: '付帯情報の編集', restore_remaining: '残量の復元', resolve_review_flag: '印の確認済み',
     mark_labels_printed: 'ラベルの印刷済みの印', // 段 5
+    auto_delete: '自動削除', // 段 6（夜の処理）
     register_fabric: '生地の登録', edit_fabric: '生地の変更', retire_fabric: '生地の廃止', unretire_fabric: '廃止の取り消し', add_photo: '写真の登録', replace_photo: '写真の差し替え', delete_photo: '写真の削除', restore_photo: '写真の戻し' };
 
   // ---- 復元・要確認の印（段 3 の補遺 §8.1〜§8.4・§10） ----
@@ -1229,11 +1235,13 @@
   // ---- 段 4 の補遺 第2部: ロールの丸ごとの廃棄・誤登録の取消・その戻し（§29）と削除待ちの一覧（§26）----
   // 欄の 3 つの形（mode: discard・cancel は廃棄・取消、unretire は戻し）。文は ★ 案（対応表に書く）
   var RETIRE_FORM = {
-    discard: { title: '丸ごと廃棄', send: '廃棄する', required: true, confirm: 'このロールを丸ごと廃棄します。一覧と総延長から外れ、30 日後に削除されます。よろしいですか？' },
-    cancel: { title: '誤登録の取消', send: '取り消す', required: true, confirm: 'このロールの登録を取り消します。一覧と総延長から外れ、30 日後に削除されます。よろしいですか？' },
-    unretire: { title: '廃棄・取消の戻し', send: '戻す', required: false, confirm: 'このロールを通常に戻します。よろしいですか？' },
+    discard: { title: '丸ごと廃棄', send: '廃棄する', required: true, confirm: 'このロールを丸ごと廃棄します。一覧と総延長から外れ、', deletes: true },
+    cancel: { title: '誤登録の取消', send: '取り消す', required: true, confirm: 'このロールの登録を取り消します。一覧と総延長から外れ、', deletes: true },
+    unretire: { title: '廃棄・取消の戻し', send: '戻す', required: false, confirm: 'このロールを通常に戻します。', deletes: false },
   };
   function retireForm(mode) { return own(RETIRE_FORM, mode) ? RETIRE_FORM[mode] : null; }
+  /** 送る前の確かめの窓の文。廃棄・取消は、削除までの日数を設定の値で言う（段 6 の補遺 第1部 §7.2） */
+  function retireConfirmText(mode, waitDays) { var f = retireForm(mode); return f ? f.confirm + (f.deletes ? deletedAfterText(waitDays) : '') + 'よろしいですか？' : ''; }
   /** 理由の欄の見出し（廃棄・取消は必須、戻しは任意 ── 基準 AC-U-DW-2） */
   function retireReasonLabel(mode) { var f = retireForm(mode); return f && f.required ? '理由（必須・500 字まで）' : '理由（任意・500 字まで）'; }
   /** 理由が送れるか（廃棄・取消は空白だけでない・どれも 500 字まで ── 受け口 12_entry.gs の parseRetireRequest_ と 19_retire.gs の 7） */
@@ -1260,17 +1268,34 @@
   function retiredBlockText(kind) { return kind === 'save' ? 'このロールは廃棄・取消のため、変えられません' : 'このロールは廃棄・取消のため、直せません'; }
   // 削除待ちの一覧の行の札（§26）
   var DW_TAG = { delete_wait: '0 m', discarded: '廃棄', cancelled: '取消', needs_review: '要確認' };
-  /** 削除待ちの一覧の返事（§26）が画面に出せる形か。要確認の行は 3 つの欄だけ、ほかは生地名か確認中の印・開始・日数を持つ */
+  /** 削除待ちの一覧の返事（§26）の全体が読める形か。全体を断るのは、行が並びでない・本数（unidentified）が在るのに 0 以上の整数でないときだけ（段 6 の補遺 第1部 §7.4） */
   function deleteWaitDataValid(d) {
-    if (!d || typeof d !== 'object' || !Array.isArray(d.rolls)) return false;
-    return d.rolls.every(function (x) {
-      // 生地名・ロール番号は持ち主が数字だけを手で入れたセルなら数で返る（rollDetailComplete と同じ）── 1 行のために一覧全体を止めない（基準 AC-DW-4）
-      if (!x || typeof x !== 'object' || typeof x.rollId !== 'string' || x.rollId === '' || !(typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel)) || !own(DW_TAG, x.status)) return false;
-      if (x.status === 'needs_review') return true;
-      return typeof x.fabricId === 'string' && x.fabricId !== '' && (x.fabricChecking === true || typeof x.fabricName === 'string' || finiteNumber(x.fabricName)) &&
-        typeof x.deleteWaitSince === 'string' && x.deleteWaitSince !== '' && nonNegInt(x.purgeDueDays);
-    });
+    return !!d && typeof d === 'object' && Array.isArray(d.rolls) && (d.unidentified === undefined || nonNegInt(d.unidentified));
   }
+  /** 行として開ける ID か（受け口のロール詳細が受け取れる形 ── 1〜64 字の文字） */
+  function openableRollId(id) { return typeof id === 'string' && id.length >= 1 && id.length <= 64; }
+  function deleteWaitRowOk(x) {
+    // 生地名・ロール番号は持ち主が数字だけを手で入れたセルなら数で返る（rollDetailComplete と同じ）
+    if (!(typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel)) || !own(DW_TAG, x.status)) return false;
+    if (x.status === 'needs_review') return true;
+    return typeof x.fabricId === 'string' && x.fabricId !== '' && (x.fabricChecking === true || typeof x.fabricName === 'string' || finiteNumber(x.fabricName)) &&
+      typeof x.deleteWaitSince === 'string' && x.deleteWaitSince !== '' && (x.purgeDueDays === null || nonNegInt(x.purgeDueDays)); // null: 日数の設定を読めない
+  }
+  /**
+   * 削除待ちの一覧を行ごとに見る（段 6 の補遺 第1部 §7.4 ── 1 行の不備で一覧全体を止めない）。返す: { items, unidentified }。
+   * 形の合う行はそのまま ／ ID は読めるがほかの欄が合わない行は「要確認」の行（番号は出せるときだけ）／ ID を読めない行は行にせず、本数へ足す
+   */
+  function deleteWaitRows(d) {
+    var items = [];
+    var bad = nonNegInt(d.unidentified) ? d.unidentified : 0;
+    d.rolls.forEach(function (x) {
+      if (!x || typeof x !== 'object' || !openableRollId(x.rollId)) { bad += 1; return; }
+      items.push(deleteWaitRowOk(x) ? x : { rollId: x.rollId, rollLabel: typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel) ? x.rollLabel : '', status: 'needs_review' });
+    });
+    return { items: items, unidentified: bad };
+  }
+  /** 一覧の下の文（0 本なら空）と、行が 1 つも無いときの文 */
+  function unidentifiedText(n) { return n > 0 ? 'ID を読めないロールが ' + String(n) + ' 本あります。持ち主に知らせてください' : ''; }
   /**
    * 削除待ちの一覧の 1 行（基準 AC-U-DW-1）。返す: { name, label, tag, days }。
    * 要確認の行は「要確認」とだけ出す（生地名・日数を補わない）。生地が確認中の行は「確認中の生地」（名前を補わない・日数は出す）
@@ -1278,7 +1303,69 @@
   function deleteWaitLine(x) {
     var label = x && (typeof x.rollLabel === 'string' || finiteNumber(x.rollLabel)) ? String(x.rollLabel) : '';
     if (!x || x.status === 'needs_review') return { name: '', label: label, tag: DW_TAG.needs_review, days: '' };
-    return { name: x.fabricChecking === true ? FABRIC_CHECKING_NAME : String(x.fabricName), label: label, tag: DW_TAG[x.status], days: '削除の予定まで ' + String(x.purgeDueDays) + ' 日（予定）' };
+    return { name: x.fabricChecking === true ? FABRIC_CHECKING_NAME : String(x.fabricName), label: label, tag: DW_TAG[x.status], days: nonNegInt(x.purgeDueDays) ? '削除の予定まで ' + String(x.purgeDueDays) + ' 日（予定）' : '日数の設定を読めません' };
+  }
+  // ---- 段 6 の補遺 第1部 §6.3: 夜の処理の注意の帯（一覧の上）と「夜の処理」の欄（確認の一覧の下）── 管理者だけ。文は ★ 案 ----
+  /** 帯の文の並び（材料 jobsNotice が無い・形が違うなら空 ── 古い受け口） */
+  function jobsNoticeTexts(n) {
+    if (!n || typeof n !== 'object' || Array.isArray(n)) return [];
+    if (n.unreadable === true) return ['夜の処理の記録を読めません'];
+    var out = [];
+    if (n.stale === true) out.push('バックアップが 2 日以上済んでいません');
+    if (nonNegInt(n.slowSeconds) && n.slowSeconds > 0) out.push('バックアップに時間がかかりました（保存を ' + String(n.slowSeconds) + ' 秒待たせました）');
+    if (n.needsFix === true) out.push('夜の処理に、直す設定があります');
+    return out;
+  }
+  var JOB_RESULT = { ok: '成功', failed: '失敗', rested: '休み' };
+  var JOB_REASON = {
+    BUSY: '順番を取れませんでした（ほかの操作が続いたときなど）', TIME_UP: '時間の区切りで止めました（残りは次の日）', DAY_CHANGED: '日付が変わったので止めました（残りは次の日）',
+    MISCONFIGURED: '設定かシートの見出しに不備があります', STORE_UNAVAILABLE: 'スプレッドシートを読み書きできませんでした', EXCEPTION: '予想しない失敗です',
+    CHECKING: '結果を確かめている操作があります', HELD_FOR_REVIEW: '結果の分からない操作があります', BACKUP_NOT_DONE: 'バックアップが済んでいないので行いませんでした',
+    FOLDER_UNAVAILABLE: '控えのフォルダを使えないか、共有を確かめられません', FOLDER_SHARED: '控えのフォルダか控えが共有されています', LIST_UNAVAILABLE: '控えの一覧を読めませんでした',
+    CREATE_FAILED: '控えを作れませんでした', COPY_FAILED: '控えへ写せませんでした', NOT_SAME: '控えの中身が元と違いました', COMMIT_UNKNOWN: '控えが済んだかを確かめられませんでした', ORIGINAL_ID: '元のブックに触れそうになったので止めました',
+    KEEP_INVALID: '古い控えの片づけの設定が正しくありません', SLOT_USED: '今日の片づけの分は終わっています', SLOT_UNWRITABLE: '片づけの数を書けませんでした', TRASH_CHANGED: '片づける控えの様子が変わっていました', TRASH_UNKNOWN: '片づけられたかを確かめられませんでした', CLEANUP_FAILED: '古い控えを片づけられませんでした',
+    DISABLED: '停止中です', DAYS_INVALID: '削除待ちの日数の設定を読めません', PLAN_INVALID: '削除の予定を作れないロールがありました', OPERATION_ID: '受付の時刻の設定が正しくありません', INTERRUPTED: '1 本の削除の途中で止まりました（予定は記録済みです。続きは、その後の回復で行い、続けられなければ「結果の分からない操作」として残ります）',
+    INTERRUPTED_UNSURE: '1 本の削除の途中で止まりました（削除の予定が記録されていれば、その後の回復で続きを行います）',
+    RETAIN_TOO_SHORT: '操作の記録を残す日数が 7 日より短く設定されています', FLOOR_NOT_RAISED: '受付の時刻の設定を変えられませんでした', ROWS_MISMATCH: '消したあとの記録が、消すつもりだった行の減り方と合いません',
+  };
+  function jobReasonText(code) { return code === '' ? '' : own(JOB_REASON, code) ? JOB_REASON[code] : '理由 ' + code; }
+  /** 夜の処理の返事（listJobs）が画面に出せる形か */
+  function jobsDataValid(d) {
+    var lastOk = function (x) { return x === null || (!!x && typeof x === 'object' && typeof x.finishedAt === 'string' && own(JOB_RESULT, x.result) && typeof x.code === 'string'); };
+    var part = function (x, at) { return !!x && typeof x === 'object' && typeof x[at] === 'string' && lastOk(x.last); };
+    return !!d && typeof d === 'object' && part(d.backup, 'lastCopiedAt') && part(d.autoDelete, 'lastOkAt') && part(d.purge, 'lastOkAt') && nonNegInt(d.skippedRows);
+  }
+  /** 「夜の処理」の欄の行。返す: [{ title, lines, warn }]（warn: 直すことが在る） */
+  function jobsLines(d) {
+    var count = function (n, unit) { return nonNegInt(n) ? String(n) + ' ' + unit : '数えていません'; };
+    // 予定が記録されたと確かめた（planSaved が真の）ときだけ、続きを回復に任せたと言う
+    var reasonOf = function (last) { return jobReasonText(last.code === 'INTERRUPTED' && last.planSaved !== true ? 'INTERRUPTED_UNSURE' : last.code); };
+    var head = function (label, at, last) {
+      var out = [label + ' ' + (at === '' ? '記録がありません' : whenText(at))];
+      if (last) {
+        var why = reasonOf(last);
+        out.push('最後の結果 ' + JOB_RESULT[last.result] + '（' + whenText(last.finishedAt) + '）' + (why ? '　' + why : ''));
+      }
+      return out;
+    };
+    var b = d.backup, a = d.autoDelete, p = d.purge;
+    var bl = head('最後に写した日時', b.lastCopiedAt, b.last), bw = [];
+    if (b.last && b.last.result === 'ok') bl.push('片づけた古い控え ' + count(b.last.trashed, '組') + '　残っている古い控え ' + count(b.last.trashLeft, '組') + '　動かさずに残した控え ' + count(b.last.aside, '個'));
+    if (b.folder === 'shared') bw.push('控えのフォルダか控えが共有されています。共有を外してください');
+    else if (b.folder !== '' && b.folder !== 'ok') bw.push('控えのフォルダを使えないか、共有を確かめられません');
+    if (b.keepBad === true) bw.push('古い控えの片づけの設定が正しくありません（残す数か、片づけの数の記録）');
+    if (b.cleanupStuck === true) bw.push('古い控えの片づけが 2 日以上進んでいません');
+    if (nonNegInt(b.heldMs) && b.heldMs > 60000) bw.push('控えを写すのに ' + String(Math.ceil(b.heldMs / 1000)) + ' 秒かかりました（その間、保存が待たされます）');
+    var al = head('最後に済んだ日時', a.lastOkAt, a.last), aw = [];
+    if (a.last && a.last.enabled === false) al.push('停止中（時期が来たロール ' + count(a.last.due, '本') + '）');
+    else if (a.last && a.last.code !== 'BACKUP_NOT_DONE') al.push((a.last.interrupted === true || a.last.code === 'INTERRUPTED' ? '止まる前に削除を確かめた ' : '削除した ') + count(a.last.deleted, '本') + '　残り ' + count(a.last.left, '本'));
+    if (a.last && a.last.interrupted === true && a.last.code !== 'INTERRUPTED') al.push(reasonOf({ code: 'INTERRUPTED', planSaved: a.last.planSaved })); // 別の理由が勝った晩も、途中で止まったことを言う
+    if (a.last && nonNegInt(a.last.skipped) && a.last.skipped > 0) al.push('消さずに残したロール ' + String(a.last.skipped) + ' 本（値の形・予定の大きさ・予定の作りのどれかが合いません）');
+    if (a.daysInvalid === true) aw.push('削除待ちの日数の設定を読めません');
+    var pl = head('最後に済んだ日時', p.lastOkAt, p.last), pw = [];
+    if (p.last && p.last.code !== 'BACKUP_NOT_DONE') pl.push('消した ' + count(p.last.deleted, '行') + '　残り ' + count(p.last.left, '行') + '　読めずに残した ' + count(p.last.kept, '行'));
+    if (p.retainTooShort === true) pw.push('操作の記録を残す日数が 7 日より短く設定されています');
+    return [{ title: 'バックアップ', lines: bl, warn: bw }, { title: '自動削除', lines: al, warn: aw }, { title: '操作の記録の掃除', lines: pl, warn: pw }];
   }
   /** 印の一覧の返事（§8.2）が画面に出せる形か */
   function flagsDataValid(d) { return !!d && Array.isArray(d.flags) && typeof d.more === 'boolean'; }
@@ -1963,6 +2050,7 @@
     // 段 4 の補遺 第2部（廃棄・取消・戻しと削除待ちの一覧）
     RETIRE_FAILED: RETIRE_FAILED, UNRETIRE_FAILED: UNRETIRE_FAILED, RETIRE_FAILED_TEXT: RETIRE_FAILED_TEXT, UNRETIRE_FAILED_TEXT: UNRETIRE_FAILED_TEXT, RETIRE_MODES: RETIRE_MODES,
     validRetireResult: validRetireResult, validUnretireResult: validUnretireResult, MARK_FAILED: MARK_FAILED, MARK_TEXT: MARK_TEXT, markDecision: markDecision, retireForm: retireForm, retireReasonLabel: retireReasonLabel, retireReasonOk: retireReasonOk,
-    retirePayload: retirePayload, retireLabel: retireLabel, rollStateText: rollStateText, whenText: whenText, retiredBlockText: retiredBlockText, deleteWaitDataValid: deleteWaitDataValid, deleteWaitLine: deleteWaitLine,
+    retirePayload: retirePayload, retireLabel: retireLabel, rollStateText: rollStateText, whenText: whenText, retiredBlockText: retiredBlockText, deleteWaitDataValid: deleteWaitDataValid, deleteWaitRows: deleteWaitRows, unidentifiedText: unidentifiedText, deleteWaitLine: deleteWaitLine, retireConfirmText: retireConfirmText,
+    jobsNoticeTexts: jobsNoticeTexts, jobsDataValid: jobsDataValid, jobsLines: jobsLines, JOB_REASON: JOB_REASON,
   };
 });
