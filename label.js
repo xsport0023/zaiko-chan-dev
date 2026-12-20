@@ -8,7 +8,7 @@
  *  - QR の中身（設定の置き場 ＋ 版・生地 ID・ロール ID）を組み、読んだ中身がちょうどその形かを確かめる。
  *  - ロール番号を揃える（全角・小文字・ハイフンに見える字）。受け口（21_label.gs）と同じ決まり。
  *  - A4・6 面の用紙の面の位置と、選んだロールを面へ割り当てる順・使う枚数。
- *  - 1 面の中身: 左に QR（白い縁つき）、右に生地名・カラー・仕入先・ロール番号。長ければ 2 行まで折り返して「…」。
+ *  - 1 面の中身: 左に QR（白い縁つき）、右に生地名・カラー・ロール番号・メーカー（生地の種類）・生地幅・内表か外表か。長ければ 2 行まで折り返して「…」。
  *    同じ計算を、印刷・画面の表示・PNG の 3 つで使う（見た目が分かれない）。
  *  - 印刷の一覧の返事の形の確かめと、選びを新しい一覧に照らす計算。
  *  ★ 用紙の寸法はここの SHEET・BOX だけに置く（刷って合わなければ、ここを直す ── 補遺 §7.2）。長さはどれも mm。
@@ -34,14 +34,19 @@
   var QR_SYMBOL = 25;     // 升目の幅と高さ
   var QR_QUIET = 4;       // 白い縁（升の数）
   var TEXT_LEFT = 37;
-  // 文字の大きさ（mm）。どれも「★ 案」── 刷った紙を見て決める（ゲート C4 ⑤）
+  // 面の右の行（上から）。大きさは mm。name: 項目の名前。空の項目は「名前: 登録なし」と刷る（補遺 第10版 §7.3）。gap: 上の行との空き
   var LINES = [
-    { key: 'fabricName', size: 5.2, bold: true, max: 2 },
-    { key: 'color', size: 4.6, bold: false, max: 2 },
-    { key: 'supplier', size: 4.2, bold: false, max: 2 },
-    { key: 'rollLabel', size: 10, bold: true, max: 1 },
+    { key: 'fabricName', size: 5.2, bold: true, max: 2, gap: 0 },
+    { key: 'color', name: 'カラー', bare: true, size: 4.6, bold: false, max: 2, gap: 2.4 }, // bare: 値が在るときは名前を付けない
+    { key: 'rollLabel', size: 10, bold: true, max: 1, gap: 2.4 },
+    { key: 'fabricType', name: 'メーカー', size: 4.2, bold: false, max: 2, gap: 2.4 },
+    { key: 'widthUnits', name: '生地幅', size: 4.2, bold: false, max: 1, gap: 0.8 },
+    { key: 'faceSide', size: 4.2, bold: false, max: 1, gap: 1.4 }, // 2 つの言葉を並べ、当てはまる方を丸で囲む
   ];
-  var LINE_HEIGHT = 1.25, BLOCK_GAP = 2.4;
+  var NONE = '登録なし';
+  var FACES = ['内表', '外表'];
+  var RING = { padX: 1.2, up: 1.05, down: 0.32, line: 0.4, gap: 2.2 }; // 丸: 左右の空き・文字の下の線から上と下（文字の大きさの倍）・線の太さ・言葉の間の空き
+  var LINE_HEIGHT = 1.25;
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP",sans-serif';
 
   var TEXT = {
@@ -130,7 +135,7 @@
 
   // ---- 面の中 ----
 
-  // 値の文字。数は文字に。空・空白だけは ''（行を出さない）。改行などの続く空白は 1 つに
+  // 値の文字。数は文字に。空・空白だけは ''。改行などの続く空白は 1 つに
   function valueText(v) { return v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim(); }
   // 幅に入るところまで（1 字ずつ。2 つで 1 字の文字を割らない）
   function fit(chars, width, size, bold, measure, tail) {
@@ -150,23 +155,49 @@
     }
     return out;
   }
-  /** 面の右の文字の行 [{ key, text, x, y, size, bold }]（y は文字の下の線）。measure(文字, 大きさ, 太字) は幅を返す */
+  function widthValue(v) { return typeof v === 'number' && isFinite(v) ? (v / 10).toFixed(1) + ' m' : valueText(v); }
+  // 1 行の文字。生地名と番号が空なら ''（行を出さない ── 受け口が、空のロールを出さない）
+  function lineText(ln, item) {
+    var t = ln.key === 'widthUnits' ? widthValue(item[ln.key]) : valueText(item[ln.key]);
+    if (!ln.name) return t;
+    if (t === '') return ln.name + ': ' + NONE;
+    return ln.bare ? t : ln.name + ': ' + t;
+  }
+  // 内表・外表の行: 2 つの言葉を並べ、当てはまる方に丸（ring）。空なら丸を付けず、後ろに「登録なし」
+  function faceWords(ln, item, y, measure) {
+    var face = valueText(item[ln.key]), x = TEXT_LEFT + RING.padX + RING.line / 2, base = y + ln.size, out = [];
+    FACES.forEach(function (word) {
+      var w = measure(word, ln.size, ln.bold);
+      var o = { key: ln.key, text: word, x: x, y: base, size: ln.size, bold: ln.bold };
+      if (word === face) o.ring = { cx: x + w / 2, cy: base - (RING.up - RING.down) * ln.size / 2, rx: w / 2 + RING.padX, ry: (RING.up + RING.down) * ln.size / 2, line: RING.line };
+      out.push(o);
+      x += w + RING.padX * 2 + RING.gap;
+    });
+    if (FACES.indexOf(face) < 0) out.push({ key: ln.key, text: NONE, x: x, y: base, size: ln.size, bold: ln.bold });
+    return out;
+  }
+  /** 面の右の文字 [{ key, text, x, y, size, bold, ring? }]（y は文字の下の線。ring は囲む丸）。measure(文字, 大きさ, 太字) は幅を返す */
   function layout(item, measure) {
     var width = BOX.right - TEXT_LEFT;
     var blocks = [];
     LINES.forEach(function (ln) {
-      var t = valueText(item[ln.key]);
+      if (ln.key === 'faceSide') { blocks.push({ ln: ln, size: ln.size, lines: [null] }); return; }
+      var t = lineText(ln, item);
       if (t === '') return;
       var size = ln.size;
       if (ln.max === 1) while (size > 4 && measure(t, size, ln.bold) > width) size -= 0.5; // 番号は折り返さず、入る大きさまで小さくする
-      blocks.push({ key: ln.key, size: size, bold: ln.bold, lines: wrap(t, width, size, ln.bold, ln.max, measure) });
+      blocks.push({ ln: ln, size: size, lines: wrap(t, width, size, ln.bold, ln.max, measure) });
     });
-    var height = blocks.reduce(function (a, b) { return a + b.lines.length * b.size * LINE_HEIGHT; }, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1);
+    var height = blocks.reduce(function (a, b, i) { return a + b.lines.length * b.size * LINE_HEIGHT + (i > 0 ? b.ln.gap : 0); }, 0);
     var y = Math.max(BOX.top, (BOX.top + BOX.bottom - height) / 2);
     var out = [];
     blocks.forEach(function (b, i) {
-      if (i > 0) y += BLOCK_GAP;
-      b.lines.forEach(function (t) { out.push({ key: b.key, text: t, x: TEXT_LEFT, y: y + b.size, size: b.size, bold: b.bold }); y += b.size * LINE_HEIGHT; });
+      if (i > 0) y += b.ln.gap;
+      b.lines.forEach(function (t) {
+        if (t === null) out = out.concat(faceWords(b.ln, item, y, measure));
+        else out.push({ key: b.ln.key, text: t, x: TEXT_LEFT, y: y + b.size, size: b.size, bold: b.ln.bold });
+        y += b.size * LINE_HEIGHT;
+      });
     });
     return out;
   }
@@ -216,6 +247,7 @@
       var t = make('text', { x: x.x, y: x.y, 'font-size': x.size, 'font-weight': x.bold ? 700 : 400, 'font-family': FONT, fill: '#000' });
       t.textContent = x.text;
       svg.appendChild(t);
+      if (x.ring) svg.appendChild(make('ellipse', { cx: x.ring.cx, cy: x.ring.cy, rx: x.ring.rx, ry: x.ring.ry, fill: 'none', stroke: '#000', 'stroke-width': x.ring.line }));
     });
     return svg;
   }
@@ -233,7 +265,13 @@
     var left = Math.round(b.left * dots + (b.size * dots - total) / 2), top = Math.round(b.top * dots + (b.size * dots - total) / 2);
     runsOf(modules).forEach(function (r) { ctx.fillRect(left + r.x * p, top + r.y * p, r.w * p, p); });
     ctx.textBaseline = 'alphabetic';
-    layout(item, measure).forEach(function (x) { ctx.font = fontOf(x.size * dots, x.bold); ctx.fillText(x.text, x.x * dots, x.y * dots); });
+    layout(item, measure).forEach(function (x) {
+      ctx.font = fontOf(x.size * dots, x.bold);
+      ctx.fillText(x.text, x.x * dots, x.y * dots);
+      if (!x.ring) return;
+      ctx.strokeStyle = '#000'; ctx.lineWidth = x.ring.line * dots;
+      ctx.beginPath(); ctx.ellipse(x.ring.cx * dots, x.ring.cy * dots, x.ring.rx * dots, x.ring.ry * dots, 0, 0, Math.PI * 2); ctx.stroke();
+    });
     return cv;
   }
 
@@ -249,6 +287,8 @@
       if (!x || typeof x !== 'object' || !str(x.rollId) || !str(x.fabricId) || !(str(x.rollLabel) || typeof x.rollLabel === 'number') || typeof x.labelPrintedAt !== 'string') return false;
       if (Object.prototype.hasOwnProperty.call(seen, 'k:' + x.rollId)) return false;
       seen['k:' + x.rollId] = true;
+      // 刷る 3 つの値は、欄そのものが無い返事（前の版の受け口）を使わない ── 値が在るのに「登録なし」と刷らないため
+      if (!['fabricType', 'widthUnits', 'faceSide'].every(function (k) { return x[k] !== undefined && textOrEmpty(x[k]); })) return false;
       return textOrEmpty(x.fabricName) && textOrEmpty(x.color) && textOrEmpty(x.supplier) && textOrEmpty(x.receivedDate);
     });
   }

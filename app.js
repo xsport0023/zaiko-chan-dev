@@ -66,6 +66,7 @@
   var state = {
     token: null, firstToken: null, sub: null, user: null,
     gen: 0, // 本人の世代
+    navAway: false, // 読み取りを待つ先が、いま出している画面と別か（待つ間のカードを出すか ── E-54）
     nav: 0, navLoading: false, // 画面の移りの番号と、読み取りを待っているか
     fabricNames: {}, // 生地 ID → このページが読んだ名前 { name, title, serial }（正しい形の返事から。要求の番号が新しいものを残す ── §8.6 の 6 (d)(e)）
     counts: {}, // 生地 ID → 数を持つ返事のうち、いちばん後に送った要求の返事の数 { serial, vals }（§8.6 の 9。届いた順では決めない）
@@ -125,7 +126,7 @@
   function show(id, on) { $(id).hidden = !on; }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   // kind: 出し元（§5.1）。'read' ＝ 読み込みの文・読み込みの失敗の文・読んだ中身の文（K-5 ── 移ると消す）。無ければ消さない（K-6）
-  function msg(s, kind, tone) { setText('msg', s); show('msg', !!s); state.msgKind = s ? (kind || null) : null; $('msg').className = 'msg' + (s && tone === 'bad' ? ' bad' : ''); } // tone 'bad': 失敗の文（E-52）
+  function msg(s, kind, tone) { setText('msg', s); show('msg', !!s); state.msgKind = s ? (kind || null) : null; $('msg').className = 'msg' + (s && tone === 'bad' ? ' bad' : '') + (s && tone !== 'bad' && /…$/.test(s) ? ' busy' : ''); } // tone 'bad': 失敗の文（E-52）。「…」で終わる文 ＝ 途中の文には、回る輪を付ける（E-54）
   // 結果の文の生地名（NAME_MARK の所）は、出すときに印を見て入れる（§8.6 の 6 (e)）。src: 名前を持つ保存
   var NAME_MARK = '\u0001';
   // 登録の結果の記号（CODE_MARK の所）も、出すときに 8 で決める（code: { fabricId, serial ── 保存（照会は照会）の要求の番号, code }。満たさなければ括弧ごと出さない ── §8.6 の 4・8）
@@ -321,6 +322,7 @@
     var n = state.nav;
     state.navLoading = true;
     state.navTarget = body.kind + ':' + (body.rollId || body.fabricId || '');
+    state.navAway = !sameScreen(body);
     if (!(body.kind === 'listFabrics' && body.includeInactive === true)) state.master.editWait = null; // 生地マスタから移り始めた: 待っている直す詳細を使わない（画面が替わる前に返っても ── S4BUI-R2-3）
     var target = state.navTarget;
     // 履歴を先頭から読む約束（R3-1）: 同じロールの読み取りが後から始まったら引き継ぎ、別の先へ移り始めたら外す
@@ -337,7 +339,7 @@
     state.rereadNav = rereading ? n : null;
     snapLeave(); // 離れる画面の位置は「読んでいます…」を出す前に測る（出したあと同じ流れで前に読んだ中身へ移ると、その高さが混じる）
     msg(rereading ? '読み直しています…' : '読んでいます…', 'read');
-    if (memo && memo.entry && target !== shownTarget()) { memo.show(memo.entry.data, memo.entry.at, memo.entry.serial); setCacheMark({ target: target, at: memo.entry.at, failed: false }); }
+    if (memo && memo.entry && target !== shownTarget()) { state.navAway = false; memo.show(memo.entry.data, memo.entry.at, memo.entry.serial); setCacheMark({ target: target, at: memo.entry.at, failed: false }); }
     renderAll();
     return callApi(withToken(body)).then(function (r) {
       seeReply(body, r); // 古い返事でも、生地の確認中の印を立てる・外す（§8.6 の 2・3 ── 画面には効かせない返事も）
@@ -513,6 +515,19 @@
     renderTopbar();
     renderPendingBar();
   }
+  // この読み取りの先は、いま出している画面か（読み直し）。生地マスタは一覧と同じ種類の読み取りなので、管理者の一覧の印で見分ける
+  function sameScreen(body) {
+    if (body.kind === 'listFabrics' && body.includeInactive === true) return state.view === 'master';
+    if (state.view === 'users') return body.kind === 'listUsers';
+    if (state.view === 'admin') return body.kind === 'listUnresolved';
+    return state.navTarget === shownTarget();
+  }
+  // 待つ間のカード（E-54）: サインインの間と、行き先の中身がまだ出ていない間だけ。前に読んだ中身を出している間・同じ画面の読み直しでは、上の文の輪だけ
+  function renderLoading() {
+    var kind = state.navLoading && state.navAway ? String(state.navTarget).split(':')[0] : '';
+    var s = state.signing ? 'サインインしています…' : kind === 'lookupQr' ? 'QRを読み取りました\nロールを開いています…' : kind === 'findRollByLabel' ? 'ロールを探しています…' : kind ? '読んでいます…' : '';
+    setText('loading-text', s); show('loading', s !== '');
+  }
   // 上の帯（M-30）: 一覧とサインインはアイコンと「在庫ちゃん」、ほかは戻ると画面名。名乗りの行は一覧でだけ（M-31）
   var TOPBAR = { fabric: ['fabric-back', '生地詳細'], roll: ['roll-back', 'ロール詳細'], intake: ['intake-back', '入荷ロールを追加'], admin: ['admin-back', '確認の一覧'], master: ['master-back', '生地マスタ'], deletewait: ['dw-back', '削除待ち'], users: ['users-back', '利用者'], scan: ['scan-back', 'QRを読む'], labels: ['labels-back', 'ラベルの印刷'] };
   function renderTopbar() {
@@ -520,6 +535,8 @@
     ['fabric-back', 'roll-back', 'intake-back', 'admin-back', 'master-back', 'dw-back', 'users-back', 'scan-back', 'labels-back'].forEach(function (id) { show(id, !!t && t[0] === id); });
     setText('roll-back', state.rollFrom === 'deletewait' ? '‹ 削除待ち' : '‹ 生地');
     show('topbar-brand', !t);
+    renderLoading();
+    show('topbar-scan', !!t && state.view !== 'scan'); // 右上の「QRを読む」: 一覧（下の帯に在る）・読み取りの画面・サインインのほかの、どの画面でも（AC-QR-U-1a）
     $('topbar').className = t ? 'topbar' : 'topbar home';
     setText('topbar-title', t ? t[1] : '在庫ちゃん');
     show('switch-account', !!state.switchOn && state.view === 'list');
@@ -3133,7 +3150,7 @@
   function openByLabel() {
     if (!canAct() || state.navLoading || state.view !== 'scan') return;
     var label = Q.rollLabelOf($('scan-label').value);
-    if (label === null) { state.scan.labelNote = Q.TEXT.badLabel; renderScan(); return; } // 形が違う: 送らない
+    if (label === null) { if (state.msgKind === 'read') msg(''); state.scan.labelNote = Q.TEXT.badLabel; renderScan(); return; } // 形が違う: 送らない。前の読み取りの文（「見つかりません。」など）は消す（V-1 ①）
     state.scan.labelNote = '';
     stopCamera();
     if (!moveOk('findRollByLabel:')) { renderAll(); return; }
@@ -3145,6 +3162,7 @@
   function renderScan() {
     var s = state.scan, busy = !canAct() || state.navLoading;
     show('scan-frame', s.phase !== 'stopped');
+    show('scan-line', s.phase === 'reading'); show('scan-spin', s.phase === 'starting'); // 読み取り中は枠の中の線、準備中は回る輪（E-54）
     var note = s.noCamera ? Q.TEXT.noCamera : s.phase === 'starting' ? 'カメラの準備をしています…' : '';
     setText('scan-note', note); show('scan-note', note !== '');
     setText('scan-label-note', s.labelNote); show('scan-label-note', s.labelNote !== '');
@@ -3152,6 +3170,7 @@
     $('scan-again').disabled = busy;
     $('scan-open').disabled = busy;
     $('to-scan').disabled = !canAct();
+    $('topbar-scan').disabled = !canAct();
   }
   // 標準カメラから開いたとき（§6.2）: 3 つの値をページの中だけに持ち、URL から消す
   function takeEntry() {
@@ -3170,7 +3189,7 @@
     if (content === null || typeof window.qrcode !== 'function') return null;
     try { return Q.modulesOf(content, window.qrcode); } catch (e) { return null; }
   }
-  function labelItem(x) { return { fabricId: x.fabricId, rollId: x.rollId, fabricName: x.fabricName, color: x.color, supplier: x.supplier, rollLabel: x.rollLabel }; }
+  function labelItem(x) { return { fabricId: x.fabricId, rollId: x.rollId, fabricName: x.fabricName, color: x.color, rollLabel: x.rollLabel, fabricType: x.fabricType, widthUnits: x.widthUnits, faceSide: x.faceSide }; }
   function clearBox(id) { clear($(id)); $(id).zcItem = null; $(id).zcKey = null; }
   // ラベル 1 面の図を箱に出す（中身が同じなら描き直さない）。返す: 出せたか
   function drawLabel(id, item) {
@@ -3491,6 +3510,7 @@
     var add = function (text, cls) { if (text === '') return; var s = document.createElement(cls === null ? 'strong' : 'span'); if (cls) s.className = cls; s.textContent = text; lab.appendChild(s); };
     add(textOf(x.rollLabel), null);
     add(textOf(x.receivedDate) === '' ? '' : '入荷 ' + textOf(x.receivedDate), 'sub');
+    add(textOf(x.supplier).trim(), 'sub'); // 仕入先はロールごとの値なので、生地の見出しでなく行に出す（V-1 ②）
     if (x.labelDateInvalid === true) add('印刷の日時を読めません（確認の一覧で確かめてください）', 'tag amber');
     else if (x.labelPrintedAt !== '') add('印刷済み ' + Q.printedText(x.labelPrintedAt), 'tag gray');
     return { el: lab, box: box, id: x.rollId, bad: x.labelDateInvalid === true };
@@ -3503,7 +3523,7 @@
         fid = x.fabricId;
         li = document.createElement('li');
         var t = document.createElement('h3'); t.textContent = textOf(x.fabricName) === '' ? '（生地名なし）' : textOf(x.fabricName); li.appendChild(t);
-        var sub = [textOf(x.color), textOf(x.supplier)].filter(function (s) { return s !== ''; }).join(' ・ ');
+        var sub = textOf(x.color);
         if (sub !== '') { var s2 = document.createElement('p'); s2.className = 'sub'; s2.textContent = sub; li.appendChild(s2); }
         ul.appendChild(li);
       }
@@ -4862,6 +4882,7 @@
     $('uf-send').addEventListener('click', sendUser);
     // 段 5: QR の読み取り・ラベルの印刷・QR の表示
     $('to-scan').addEventListener('click', openScan);
+    $('topbar-scan').addEventListener('click', openScan);
     $('scan-back').addEventListener('click', function () { loadList(); });
     $('scan-to-list').addEventListener('click', function () { loadList(); });
     $('scan-again').addEventListener('click', function () { if (canAct() && !state.navLoading) startCamera(); });
