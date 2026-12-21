@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>押せるか試し</title>
+<!-- 在庫ちゃんの試しのページ（2026-12-21）: iPhone の実機で、上の帯のどの形ならボタンが押せるかを測る。データは読まない・送らない。 -->
+<style>
+ *{box-sizing:border-box} body{margin:0;background:#f4f7fb;color:#10233d;font:15px/1.5 system-ui,"Hiragino Sans",sans-serif}
+ button{font:inherit;font-weight:800;min-height:44px;border:1px solid #b6c9e7;border-radius:9px;background:#fff;color:#1049a7}
+ #bar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;min-height:60px;padding:3px 14px;background:#fff;border-bottom:1px solid #dce5ef}
+ #bar b{text-align:center} #bar button{width:64px}
+ .k1 #bar,.k4 #bar{position:sticky;top:0;z-index:5} .k4 #bar{padding-top:31px}
+ #band{display:none;position:fixed;top:0;left:0;right:0;height:11px;background:#fff;pointer-events:none;z-index:4} .k3 #band{display:block}
+ .done #bar{display:none}
+ main{padding:16px 18px 160px;min-height:170vh} #say{font-size:18px;font-weight:800} #out{white-space:pre-wrap;font-size:16px;background:#fff;border:1px solid #dce5ef;border-radius:9px;padding:10px;margin-top:14px}
+ #dock{position:fixed;left:0;right:0;bottom:0;padding:10px 18px 24px;background:#f4f7fb;border-top:1px solid #dce5ef} #dock button{width:100%;background:#1756bd;color:#fff}
+</style>
+</head>
+<body class="k1">
+<div id="band" aria-hidden="true"></div>
+<header id="bar"><button id="L">左</button><b id="ttl"></b><button id="R">右</button></header>
+<main><p id="say"></p><p>反応しなくても、2 回ずつ押したら先へ進んでください。</p><div id="out" hidden></div></main>
+<div id="dock"><button id="next">次へ</button></div>
+<script>
+// 処理の説明: 4 つの形を順に出す。上の帯の左・右を押した回数と、画面に届いたタッチの位置（上からの距離）を数え、最後に一覧で出す。
+var NAMES = ['', '固定（いまの本番）', '固定しない（前の本番）', 'ボタンは固定せず、細い帯だけ固定', '固定＋ボタンを下げる'];
+var k = 1, res = [], cur;
+function $(i) { return document.getElementById(i); }
+function start() {
+  cur = { L: 0, R: 0, t: [] };
+  document.body.className = 'k' + k; window.scrollTo(0, 0);
+  $('ttl').textContent = k + ' / 4'; $('say').textContent = k + ' つ目: 上の「左」を 2 回、「右」を 2 回押してから、下の「次へ」を押してください。';
+}
+['L', 'R'].forEach(function (i) { $(i).addEventListener('click', function () { cur[i] += 1; }); });
+document.addEventListener('touchstart', function (e) { // 次へ以外に届いたタッチ
+  if (!cur || $('dock').contains(e.target)) return;
+  var p = e.touches[0], id = e.target.id;
+  cur.t.push(Math.round(p.clientY) + (id === 'L' || id === 'R' ? '○' : '×'));
+}, { passive: true });
+$('next').addEventListener('click', function () {
+  if (k > 4) { k = 1; res = []; $('out').hidden = true; $('next').textContent = '次へ'; return start(); }
+  res.push(k + ' ' + NAMES[k] + '\n   左 ' + cur.L + ' 回・右 ' + cur.R + ' 回／届いた位置 ' + (cur.t.join(' ') || '無し'));
+  k += 1; if (k <= 4) return start();
+  cur = null; document.body.className = 'done'; window.scrollTo(0, 0);
+  var v = window.visualViewport, os = /OS (\d+[_\d]*)/.exec(navigator.userAgent);
+  $('say').textContent = '終わりです。この画面をキャプチャして送ってください。';
+  $('out').textContent = res.join('\n') + '\n\n開き方 ' + (navigator.standalone ? 'ホーム画面' : /CriOS/.test(navigator.userAgent) ? 'Chrome' : 'ほかのブラウザ') +
+    '／版 ' + (os ? os[1].replace(/_/g, '.') : '─') + '\n窓 ' + innerWidth + '×' + innerHeight + '／画面 ' + screen.width + '×' + screen.height + '／ずれ ' + (v ? Math.round(v.offsetTop) : '─');
+  $('out').hidden = false; $('next').textContent = 'はじめからやり直す';
+});
+start();
+</script>
+</body>
+</html>
