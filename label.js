@@ -131,15 +131,18 @@
 
   /** 面 n（1〜6）の左上（用紙の左上から） */
   function facePos(n) { return { left: SHEET.left + SHEET.stepX * ((n - 1) % 2), top: SHEET.top + SHEET.stepY * Math.floor((n - 1) / 2) }; }
-  function sheetCount(start, n) { return n === 0 ? 0 : Math.ceil((start - 1 + n) / SHEET.perSheet); }
-  /** 1 枚目は面 start から、2 枚目からは面 1 から詰める */
-  function sheetsOf(start, items) {
-    var out = [];
+  var ALL_FACES = [1, 2, 3, 4, 5, 6];
+  /** 使う枚数。faces: 1 枚目で刷る面の並び。1 つも選ばれていなければ 0 枚（刷れない） */
+  function sheetCount(faces, n) { return n === 0 || faces.length === 0 ? 0 : 1 + Math.max(0, Math.ceil((n - faces.length) / SHEET.perSheet)); }
+  /** 1 枚目は選んだ面（faces）へ番号の順に、2 枚目からは 6 面すべてに面 1 から詰める */
+  function sheetsOf(faces, items) {
+    var first = ALL_FACES.filter(function (f) { return faces.indexOf(f) >= 0; }), out = [];
+    if (first.length === 0) return out;
     items.forEach(function (item, i) {
-      var at = start - 1 + i;
-      var s = Math.floor(at / SHEET.perSheet);
+      var rest = i - first.length;
+      var s = rest < 0 ? 0 : 1 + Math.floor(rest / SHEET.perSheet);
       if (!out[s]) out[s] = [];
-      out[s].push({ face: at % SHEET.perSheet + 1, item: item });
+      out[s].push({ face: rest < 0 ? first[i] : rest % SHEET.perSheet + 1, item: item });
     });
     return out;
   }
@@ -166,7 +169,7 @@
     }
     return out;
   }
-  function widthValue(v) { return typeof v === 'number' && isFinite(v) ? (v / 10).toFixed(1) + ' m' : valueText(v); }
+  function widthValue(v) { return typeof v === 'number' && isFinite(v) ? (v / 10).toFixed(Math.floor(v) === v ? 1 : 2) + ' m' : valueText(v); } // 0.01 m きざみ（1.57 m は 15.7）
   // 1 行の文字。生地名と番号が空なら ''（行を出さない ── 受け口が、空のロールを出さない）
   function lineText(ln, item) {
     var t = ln.key === 'widthUnits' ? widthValue(item[ln.key]) : valueText(item[ln.key]);
@@ -317,7 +320,7 @@
   return {
     TEXT: TEXT, MARK_MAX: MARK_MAX, SHEET: SHEET, BOX: BOX, QR_VERSION: QR_VERSION,
     deletedText: deletedText, qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, rollLabelOf: rollLabelOf,
-    facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
+    ALL_FACES: ALL_FACES, facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
     measurer: measurer, svgOf: svgOf, canvasOf: canvasOf, listValid: listValid, reconcile: reconcile, printedText: printedText, valueText: valueText,
   };
 });

@@ -114,7 +114,8 @@
     // 段 5: 読み取りの画面 { phase: 'starting'（カメラを求めている）| 'reading' | 'stopped', noCamera, labelNote } ／ 標準カメラから入ったときの値 { ids }（ページの中だけ）
     scan: { phase: 'stopped', noCamera: false, labelNote: '' }, entry: null,
     labels: freshLabels(), labelsSeq: 0, // ラベルの印刷の画面と、一覧を古くした（かもしれない）回数
-    qrStale: {}, staleRolls: {}, staleNo: 0, rollQr: null, resultQr: null, // QR を出してはいけないロール（読み直しの途中・読み直せていない）・ロール詳細で QR を開いているロール・登録の結果の QR { rollId, label, seq, phase, item }
+    qrStale: {}, staleRolls: {}, staleNo: 0, resultQr: null, labelsWant: null, labelsDenied: false, // labelsWant: 印刷の画面で初めから選んでおくもの・labelsDenied: 印刷を受け口に断られた
+    // QR を出してはいけないロール（読み直しの途中・読み直せていない）・登録の結果の QR { rollId, label, seq, phase, item }
     master: { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: 0 }, // codeSeq: 入力欄の要求の番号（開く・やめる・種類を選ぶで進め、古い詳細・記号の既定の返事を捨てる ── S4BUI-R1-5）
     afterNav: null, // 書き込みが決まったとき画面の読み取りが途中だった: その読み取りのあとで、出している画面をもう一度読む（{ fabricId } ── S4BUI-R1-7）
     // 段 4: 写真の操作の途中（action: 選んだら送る { mode: 'add'|'replace', fabricId, photoId } ／ swap: 入れ替える写真を選ぶ { fabricId, photoId }）
@@ -509,7 +510,7 @@
     if (name !== 'fabric' && prevView !== name) state.photo = freshPhoto(); // 生地詳細を離れた: 写真の操作の途中（縮めている途中・残した写真を含む）を捨てる
     if (name !== 'users' && prevView === 'users') closeUserForm(); // 利用者の画面を離れた: 入れた値を消す（§40 の ②）
     if (name !== 'scan') stopCamera(); // 読み取りの画面を離れた: カメラを止める（待っている許可の答えも使わない ── 段 5 の補遺 §6.1）
-    if (prevView !== name) { state.rollQr = null; if (!(prevView === 'intake' && name === 'fabric')) closeResultQr(); } // 別の画面へ移った: 出していた QR を閉じる（古い中身の QR を残さない）。登録のあとに自動で開く生地詳細では、結果の欄が残るので QR も残す
+    if (prevView !== name) { if (!(prevView === 'intake' && name === 'fabric')) closeResultQr(); } // 別の画面へ移った: 出していた QR を閉じる（古い中身の QR を残さない）。登録のあとに自動で開く生地詳細では、結果の欄が残るので QR も残す
     if (name !== 'master') state.master.editWait = null; // 生地マスタを離れた: 待っている直す詳細の返事を使わない（戻って続けた登録の入力を替えない ── S4BUI-R2-3）
     if (name !== 'fabric' && name !== 'list') dropPhotoWaits(false); // 写真を出さない画面へ移った: まだ送っていない写真を読まない（S4BUI-R1-8）
     show('dev', dev && state.token !== null && name !== 'admin' && name !== 'master' && name !== 'deletewait' && name !== 'users' && name !== 'scan' && name !== 'labels'); // 試験の道具は一覧・生地詳細・ロール詳細で使える（保存の印はロール詳細でだけ働く ── devReady）
@@ -541,7 +542,7 @@
     $('topbar').className = t ? 'topbar' : 'topbar home';
     setText('topbar-title', t ? t[1] : '在庫ちゃん');
     show('switch-account', !!state.switchOn && state.view === 'list');
-    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden || !$('to-users').hidden || !$('to-labels').hidden);
+    show('admin-row', !$('to-admin').hidden || !$('to-master').hidden || !$('to-deletewait').hidden || !$('to-users').hidden);
   }
   // 下の固定の帯（M-37）: 帯の高さの分だけ本文の下に余白を取る（本文の最後が帯に隠れない）
   function fitDock() {
@@ -575,6 +576,9 @@
     renderFlags();
     clearJobs(false);
   }
+  // ラベルの印刷を使ってよいか: 管理者と現場の両方（2026-12-21 のユーザーの希望）。受け口に断られたら、次にサインインが通るまで止める
+  function mayPrint() { return !!state.user && !state.labelsDenied; }
+  function denyLabels() { state.labelsDenied = true; labelsStopped(); }
   function denyAdmin() {
     state.adminAllowed = false;
     show('to-admin', false);
@@ -585,8 +589,7 @@
     clear($('master-list'));
     state.dw = freshDw(); clear($('dw-list')); // 削除待ちの一覧も閉じる（段 4 の補遺 第2部）
     usersStopped(); // 利用者の画面とボタンも閉じる（段 4 の補遺 第3部 §40.1）
-    labelsStopped(); // ラベルの印刷も閉じる（段 5 の補遺 §6.3）
-    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait' || state.view === 'users' || state.view === 'labels') { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
+    if (state.view === 'admin' || state.view === 'master' || state.view === 'deletewait' || state.view === 'users' || (state.view === 'labels' && !mayPrint())) { navStart(); showView('list'); msg(L.TEXT.forbidden, null, 'bad'); } // 権限で一覧へ移される道でも、読み取りと操作の文を消す（K-6 の権限の文は残す ── B1-4）
   }
   // 管理者だけの操作を、今の本人への直接の答えで拒まれた（S4BUI-R1-10）: 管理者の導線・管理者の一覧・退避の写真・入れ替えの選択を止める。
   // 生地マスタの入力は残す（§10 ── 送れなくする: masterLocked）。戻すのは、受け口が管理者としてサインインを通したときだけ（denyAdmin と同じ）
@@ -601,8 +604,7 @@
     state.master.items = []; state.master.editWait = null; // 生地マスタの一覧（廃止を含む）を隠す。入力（下書き）は残す（S4BUI-R2-4）
     clear($('master-list'));
     usersStopped(); // 利用者の画面とボタンも閉じ、入れた値も消す（段 4 の補遺 第3部 §40.1 の ①②）
-    labelsStopped(); // ラベルの印刷も閉じる（段 5 の補遺 §6.3）
-    if (state.view === 'users' || state.view === 'labels') { navStart(); showView('list'); }
+    if (state.view === 'users' || (state.view === 'labels' && !mayPrint())) { navStart(); showView('list'); }
     if (state.view === 'fabric') renderPhotos(); // 今の画面の退避の欄も閉じる（どの操作の拒否でも ── S4BUI-R3-2）
   }
   // 読み取りの失敗の扱い（文を出す。期限切れ・トークンの形の拒否ならサインインし直しを求める）
@@ -623,10 +625,11 @@
     }
     msg(o.text, o.kind === 'forbidden' ? null : 'read', o.kind === 'checking' ? null : 'bad'); // 権限の文は残す（K-6）。読み取りの失敗は danger（E-52）、確かめ中の説明は gray（E-53 ── B3-2）
     // 管理者の画面を拒まれた（受け口の権限が現場）: 一時的な失敗と分け、導線を消し、管理者の一覧にいれば閉じる（C2-R14）
+    if (o.kind === 'forbidden' && target === 'listLabelRolls:') denyLabels(); // 印刷の一覧を断られた（権限が管理者でも現場でもない・前の版の受け口）: 印刷を閉じる
     if (o.kind === 'forbidden') denyAdmin(); // 管理者の一覧にいれば閉じる（文は上で出した拒否の文と同じ）
     // まだどの画面も出していない（サインインの直後）なら、一覧の画面（読み直すボタン）を出して、もう一度押せるようにする
     // ラベルの一括印刷に戻る途中で、前の一覧が残っていれば、その画面に「読み直せていません」を添えて戻す（選びを残す ── 段 5 の補遺 §6.3）
-    if (state.view === 'signin' && $('signin').hidden && target === 'listLabelRolls:' && o.kind !== 'account' && state.adminAllowed && state.labels.loaded) showView('labels');
+    if (state.view === 'signin' && $('signin').hidden && target === 'listLabelRolls:' && o.kind !== 'account' && mayPrint() && state.labels.loaded) showView('labels');
     if (state.view === 'signin' && $('signin').hidden) { clear($('fabric-list')); state.shownAt.list = null; state.listShown = null; showView('list'); }
   }
 
@@ -697,9 +700,9 @@
     state.flags = { seq: state.flags.seq + 1, epoch: undefined, items: [], more: false, form: null, memo: '', note: '' }; // 前の本人の印の一覧を残さない
     state.master = { epoch: undefined, items: [], types: null, typesUnavailable: false, form: null, codeSeq: state.master.codeSeq + 1 }; // 前の本人の生地マスタ・写真の途中・読んだ写真を残さない（段 4）
     state.users = freshUsers(); closeUserForm(); clear($('users-list')); show('to-users', false); // 前の本人の利用者の一覧と入れた値を残さない（段 4 の補遺 第3部 §40 の ③）
-    state.labels = freshLabels(); state.labelsSeq += 1; clearPrint(); show('to-labels', false); // 前の本人のラベルの選びを残さない（段 5 の補遺 §6.3 の 1）
+    state.labels = freshLabels(); state.labelsWant = null; state.labelsDenied = false; state.labelsSeq += 1; clearPrint(); // 前の本人のラベルの選びを残さない（段 5 の補遺 §6.3 の 1）
     state.entry = null; state.scan = { phase: 'stopped', noCamera: false, labelNote: '' }; $('scan-label').value = ''; // 標準カメラから持った値・番号の欄も捨てる
-    state.qrStale = {}; state.staleRolls = {}; state.rollQr = null; clearBox('roll-qr-box'); renderLabels(); renderScan();
+    state.qrStale = {}; state.staleRolls = {}; renderLabels(); renderScan();
     state.photo = freshPhoto();
     photoCache = {}; photoSlots = {}; photoQueue = []; photoBusy = null;
     unseeList(); // 前の本人の一覧の行の見張りを外す（§8.3a ── 往復 tg-photospeed 第1巡 PS1-4）
@@ -726,8 +729,8 @@
     ['fabric-title', 'fabric-summary', 'fabric-note', 'roll-title', 'who', 'dev-out', 'pending-text', 'adjusted', 'mf-title'].forEach(function (id) { setText(id, ''); });
     show('fabric-note', false);
     // 見た目の基準で足した部品も前の本人のものを残さない。検索の語は次の人の一覧を絞らない（M-50・M-51 ── tg-uilook-build 第1巡 B1-1）
-    $('list-search').value = '';
-    ['list-count', 'fabric-sub', 'fabric-deletewait', 'fabric-rolls-count', 'roll-sub', 'roll-tag', 'intake-sub', 'adjust-note', 'adjust-initial'].forEach(function (id) { setText(id, ''); });
+    $('list-search').value = ''; $('list-supplier').value = ''; $('list-instock').setAttribute('aria-pressed', 'false'); $('list-fav').setAttribute('aria-pressed', 'false');
+    ['list-count', 'fabric-sub', 'fabric-supplier', 'fabric-deletewait', 'fabric-rolls-count', 'roll-sub', 'roll-tag', 'intake-sub', 'adjust-note', 'adjust-initial'].forEach(function (id) { setText(id, ''); });
     ['list-nomatch', 'fabric-deletewait'].forEach(function (id) { show(id, false); });
     ['fabric-head-thumb', 'gauge-ticks'].forEach(function (id) { clear($(id)); });
     clear($('mf-type')); // 前の本人の生地マスタの種類・見出しを残さない（S4BUI-R1-9）
@@ -800,10 +803,11 @@
       state.authed = true;
       var isAdmin = !!state.user && state.user.role === 'admin';
       state.adminAllowed = isAdmin;
+      state.labelsDenied = false; // 受け口が通した: ラベルの印刷をまた使える（管理者・現場とも）
       setText('who', state.user ? textOf(state.user.displayName) + '（' + (isAdmin ? '管理者' : '現場') + '）' : '');
       // 権限を受け取った時点で、その権限で見てはいけないものを消す（C2-R14）
       show('to-admin', isAdmin);
-      if (!isAdmin) { clearAdmin(); labelsStopped(); } // 管理者でない: ラベルの選びも捨てる（結果を待つ印は、このあとの照会で決める ── 段 5 の補遺 §6.3 の表 甲）
+      if (!isAdmin) clearAdmin(); // ラベルの選びは残す（印刷は現場も使える）
       show('signin', false);
       state.switchOn = true; show('switch-account', state.view === 'list');
       state.noAutoPrompt = false;
@@ -836,7 +840,7 @@
           return loadList().then(function (ok) { if (ok !== false && gen === state.gen && state.view === 'list') { msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); } });
         }
         if (back === 'scan') { showScan(); renderAll(); return; } // カメラは自動では求めない（「もう一度読む」）
-        if (back === 'labels' && isAdmin) return readLabels();
+        if (back === 'labels') return readLabels();
         if (back === 'roll' && state.rollId) return openRoll(state.rollId);
         if (back === 'fabric' && state.fabricId) return openFabric(state.fabricId);
         if (back === 'intake' && state.intake) return openFabric(state.intake.fabricId); // 入荷登録の途中だった: その生地の詳細へ戻す（入力は残っていて「入荷ロールを追加」で続けられる）
@@ -870,6 +874,7 @@
       unseeList(); // 前に描いた行の見張りを外す（§8.3a）
       var list = $('fabric-list');
       clear(list);
+      var favs = favorites();
       fabrics.map(function (x) { return withCounts(maskFabric(x, serial)); }).forEach(function (f) { // 8 を満たさない行は確認中の行として、数は 9 で出す（§8.6 の 4・8・9）
         var li = document.createElement('li');
         var b = document.createElement('button');
@@ -886,6 +891,9 @@
         }
         var mid = document.createElement('span');
         var name = document.createElement('span'); name.className = 'fname'; name.textContent = parts.name; name.style.display = 'block';
+        if (favs.indexOf(f.fabricId) >= 0) { var star = document.createElement('span'); star.className = 'star'; star.textContent = ' ★'; star.setAttribute('aria-label', 'よく使う生地'); name.appendChild(star); } // M-50c
+        var supName = fabricMarked(f.fabricId) ? '' : L.fabricSupplier(f); // 仕入先（M-50d）。生地の確認中・印の間は伏せる
+        if (supName !== '') { var sp = document.createElement('span'); sp.className = 'sub supplier'; sp.textContent = supName; name.appendChild(sp); }
         var sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = parts.sub; sub.style.display = 'block';
         mid.appendChild(name); mid.appendChild(sub);
         var amt = document.createElement('span'); amt.className = 'amount';
@@ -904,27 +912,62 @@
         li.appendChild(b);
         // 検索で絞る（M-50）。名前を伏せている行（生地の欄の確認中・印の間）は、元の名前・カラー・記号で当たらないよう、確認中の形で持たせる
         li.zcFabric = fabricMarked(f.fabricId) ? { fabricChecking: true } : f;
+        li.zcFabricId = f.fabricId; // よく使う生地で絞るとき（名前を伏せている行でも、自分が付けた印では当てる）
         list.appendChild(li);
       });
       if (fabrics.length === 0 && !fromMemo) msg('生地がありません', 'read');
       show('to-admin', state.adminAllowed);
       show('to-master', state.adminAllowed); // 生地マスタ（段 4 ── 管理者だけ）
       show('to-users', state.adminAllowed); // 利用者（段 4 の補遺 第3部 §38 ── 管理者だけ）
-      show('to-labels', state.adminAllowed); // ラベルの印刷（段 5 の補遺 §6.3 ── 管理者だけ。端末では出し分けない）
+      show('to-labels', mayPrint()); // 「QRを印刷」（段 5 の補遺 §6.3 ── 管理者と現場。端末では出し分けない）
       show('to-deletewait', state.adminAllowed); // 削除待ち（段 4 の補遺 第2部 §31 の 5 ── 管理者だけ）
       renderJobsBand();
       showView('list');
+      renderSupplierPick(rowsFabrics());
       applySearch();
   }
-  // 検索（M-50）と件数（M-51）: 画面の中で絞る（受け口は変えない）
+  // よく使う生地（M-50c）: 人ごとに、この端末の中だけに残す（受け口・シートには送らない）。押すたびに端末の記録を読み直してから足す・外す（別のタブの分を消さない）
+  function favKey() { return 'zc_fav_v1:' + textOf(state.sub); }
+  function favorites() { var st = storage(); if (!st || !state.sub) return []; try { return L.favoritesOf(st.getItem(favKey())); } catch (e) { return []; } }
+  function toggleFavorite() {
+    var id = state.fabricId;
+    if (!id || !state.sub) return;
+    var now = favorites(), on = now.indexOf(id) >= 0, st = storage();
+    var next = on ? now.filter(function (x) { return x !== id; }) : now.concat([id]);
+    try { st.setItem(favKey(), JSON.stringify(next)); } catch (e) { msg('この端末に保存できないため、よく使う生地に登録できませんでした', 'read', 'bad'); }
+    renderFavorite();
+  }
+  function renderFavorite() {
+    var on = favorites().indexOf(state.fabricId) >= 0;
+    $('fabric-fav').setAttribute('aria-pressed', on ? 'true' : 'false');
+    setText('fabric-fav', on ? '★ よく使う生地' : '☆ よく使う生地に登録');
+    show('fabric-fav', !!state.fabricId);
+  }
+  function rowsFabrics() { return Array.prototype.map.call($('fabric-list').children, function (li) { return li.zcFabric; }); }
+  // 仕入先のプルダウン（M-50a）: 選択肢は、いま出している一覧の仕入先から作る。描き直しても選びは保ち、その仕入先が無くなったら「すべて」に戻す。
+  // 選べる仕入先が 1 つ以下なら出さない
+  function renderSupplierPick(fabrics) {
+    var sel = $('list-supplier');
+    var cur = textOf(sel.value);
+    var names = L.supplierChoices(fabrics);
+    clear(sel);
+    [''].concat(names).forEach(function (v) { var o = document.createElement('option'); o.value = v; o.textContent = v === '' ? 'すべて' : v; sel.appendChild(o); });
+    var on = names.length > 1;
+    sel.value = on && names.indexOf(cur) >= 0 ? cur : '';
+    show('list-supplier-row', on);
+  }
+  // 検索（M-50）・仕入先（M-50a）・在庫がある生地だけ（M-50b）・よく使う生地（M-50c）のすべてに当たる行だけを出し、件数（M-51）を数える: 画面の中で絞る（受け口は変えない）
   function applySearch() {
     var q = $('list-search').value || '';
+    var sup = textOf($('list-supplier').value);
+    var inStock = $('list-instock').getAttribute('aria-pressed') === 'true';
+    var favOnly = $('list-fav').getAttribute('aria-pressed') === 'true', favs = favOnly ? favorites() : [];
     var rows = $('fabric-list').children;
     var shown = 0;
-    for (var i = 0; i < rows.length; i++) { var on = L.fabricMatches(rows[i].zcFabric, q); rows[i].hidden = !on; if (on) shown += 1; }
+    for (var i = 0; i < rows.length; i++) { var on = L.fabricMatches(rows[i].zcFabric, q) && (sup === '' || L.fabricSupplier(rows[i].zcFabric) === sup) && !(inStock && L.fabricSurelyEmpty(rows[i].zcFabric)) && !(favOnly && favs.indexOf(rows[i].zcFabricId) < 0); rows[i].hidden = !on; if (on) shown += 1; }
     setText('list-count', shown + ' 種類');
     var none = rows.length > 0 && shown === 0;
-    setText('list-nomatch', none ? '当たる生地がありません' : '');
+    setText('list-nomatch', none ? (favOnly && favs.length === 0 ? 'よく使う生地がまだありません。生地を開いて「☆ よく使う生地に登録」を押すと、ここに出ます' : '当たる生地がありません') : '');
     show('list-nomatch', none);
   }
 
@@ -958,6 +1001,10 @@
       var ftl = L.fabricTitle(f), fchk = ftl === L.FABRIC_CHECKING_NAME;
       setText('fabric-title', fchk || !f ? ftl : textOf(f.fabricName)); // 生地の確認中は「確認中の生地」（段 4 の補遺 §8.2）。記号は 2 行目へ（E-10）
       setText('fabric-sub', fchk ? '' : L.fabricHeadSub(f)); // 「カラー ・ 記号 ・ 品番」（E-10。確認中・印の間は出さない）
+      var fsup = fchk ? '' : L.fabricSupplier(f); // 仕入先（M-50d）
+      setText('fabric-supplier', fsup); show('fabric-supplier', fsup !== '');
+      renderFavorite();
+      show('fabric-qr-print', mayPrint() && (d.rolls || []).length > 0);
       renderFabricHeadThumb(f);
       renderFabricSummary(f, d.rolls || []); // 総量の札（E-11）
       var dw = L.deleteWaitText(f); // 削除待ちの本数（読むだけ ── C0 ③ 3-3・E-12）
@@ -1137,7 +1184,7 @@
     var attr = function (v, width) {
       if (roll.infoChecking === true) return '確認中';
       if (v === '' || v === null || v === undefined) return '未設定';
-      return width && typeof v === 'number' && v >= 1 && Math.floor(v) === v ? L.unitsText(v) : textOf(v);
+      return width && L.isWidth(v) ? L.widthText(v) : textOf(v);
     };
     [['生地の記号', textOf(roll.fabricCode)], ['メーカー品番', textOf(roll.makerItemNo)], ['入荷時長さ', L.unitsText(roll.status === 'needs_review' ? null : roll.initialUnits)],
       ['残量', L.unitsText(roll.status === 'needs_review' ? null : roll.remainingUnits)], ['状態', L.rollStateText(roll)], ['入荷日', info(roll.receivedDate)],
@@ -1371,7 +1418,7 @@
     });
     var st = $(prefix + '-width-steps');
     clear(st);
-    L.STEPS.forEach(function (s) {
+    L.WIDTH_STEPS.forEach(function (s) {
       var b = document.createElement('button');
       b.type = 'button';
       b.textContent = s.label;
@@ -3220,16 +3267,9 @@
       setTimeout(function () { window.URL.revokeObjectURL(url); }, 60000);
     }, 'image/png');
   }
-  // ロール詳細の「QR を出す」: 受け口が出してよいと答えた、いま新しく読めているロールだけ
+  // ロール詳細の「QRを印刷する」: 受け口がラベルを出してよいと答えた、いま新しく読めているロールだけ
   function renderRollQr(roll) {
-    var ok = roll.canShowQr === true && roll.fabricChecking !== true && !state.cacheMark && !has(state.qrStale, roll.rollId) && !rollPending(roll.rollId);
-    if (!ok || (state.rollQr !== null && state.rollQr !== roll.rollId)) state.rollQr = null;
-    var on = ok && state.rollQr === roll.rollId;
-    show('roll-qr-open', ok);
-    setText('roll-qr-open', on ? 'QR を閉じる' : 'QR を出す');
-    if (on && !drawLabel('roll-qr-box', labelItem(roll))) { on = false; state.rollQr = null; setText('roll-qr-open', 'QR を出す'); msg(Q.TEXT.cannotMake, 'read', 'bad'); }
-    if (!on) clearBox('roll-qr-box');
-    show('roll-qr', on);
+    show('roll-qr-print', mayPrint() && roll.canShowQr === true && roll.fabricChecking !== true && !state.cacheMark && !has(state.qrStale, roll.rollId) && !rollPending(roll.rollId));
   }
   // 入荷登録の終わりの「QR を出す」: 押したときに読み、いまの文字で出す（画面は移らない）
   function closeResultQr() { state.resultQr = null; clearBox('result-qr-box'); show('result-qr', false); }
@@ -3270,17 +3310,17 @@
     show('result-qr-again', q.phase === 'failed');
   }
 
-  // ---- ラベルの一括印刷と印（段 5 の補遺 §6.3 ── 管理者だけ）----
-  // rolls: 一覧の全部（絞り込みの前。生地ごとに並べ直したもの）・epoch: 一覧と組の世代・all: 印刷済みも出すか・chosen: 選び（ロール ID）・start: 刷り始めの面・
+  // ---- ラベルの一括印刷と印（段 5 の補遺 §6.3 ── 管理者と現場）----
+  // rolls: 一覧の全部（絞り込みの前。生地ごとに並べ直したもの）・epoch: 一覧と組の世代・all: 印刷済みも出すか・chosen: 選び（ロール ID）・faces: 1 枚目で刷る面・top: 先頭に出す生地・wantNote: 開いたときの知らせ・
   // printing: 印刷の窓を開いている間のロール・confirm: 刷れたロールの確かめ [{ roll, on }]・stale: 読み直すまで使えない・ask: 失敗の答えに ID が無く、読み直した一覧で外すロールを確かめる・dropped: 外れたロールの番号・
   // noEpoch: 読み直した返事に世代が無く、前の一覧を残している・
   // carry: 古い一覧で照らして外した番号を、次に照らすまで出し続ける・
   // said: いま刷った分の印の結果 { text: 文, closed: 選びが全部外れて確かめが閉じたときに替える文, seq: 結果の欄に出したときの通し番号, way: 印の答えの分かれ方, seen: 人が見る画面に出した }。結果の欄が別の操作（別の操作 ID の印を含む）の文に替わっている間は、一覧の知らせに出す ── 次に刷る・送る・確かめを閉じる・（見たあとで）開き直すまで、どちらかに必ず出ている
-  function freshLabels() { return { loaded: false, rolls: [], epoch: undefined, all: false, chosen: {}, start: 1, printing: null, confirm: null, stale: false, ask: false, dropped: [], reset: false, noEpoch: false, carry: false, said: null }; }
+  function freshLabels() { return { loaded: false, rolls: [], epoch: undefined, all: false, chosen: {}, faces: Q.ALL_FACES.slice(), top: null, wantNote: '', printing: null, confirm: null, stale: false, ask: false, dropped: [], reset: false, noEpoch: false, carry: false, said: null }; }
   function markWaiting() { return !!state.pending && state.pending.kind === 'markLabels'; }
   function ownWaiting() { return markWaiting() && !!state.pending.payload; } // いま刷った分の印の結果を待っている（別の操作 ID の印は、いまの確かめと関わらない ── 「刷れた」だけを止める）
-  // 「印刷する」「刷れた」を押してよい土台: 通っている管理者・読み取りの途中でない・結果を待つ操作が無い・世代の付いた新しい一覧
-  function labelsReady() { var lb = state.labels; return canAct() && isAdminNow() && !state.navLoading && !state.pending && lb.loaded && !lb.stale && typeof lb.epoch === 'number'; }
+  // 「印刷する」「刷れた」を押してよい土台: 通っている利用者（管理者・現場）・読み取りの途中でない・結果を待つ操作が無い・世代の付いた新しい一覧
+  function labelsReady() { var lb = state.labels; return canAct() && mayPrint() && !state.navLoading && !state.pending && lb.loaded && !lb.stale && typeof lb.epoch === 'number'; }
   function clearPrint() { clear($('print-layer')); }
   function labelShown(x) { return state.labels.all || x.labelPrintedAt === '' || x.labelDateInvalid === true; }
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -3288,7 +3328,7 @@
   // 絞り込みで見えなくなった選びを外す（見えないものを刷らない）
   function dropHidden() { var lb = state.labels; lb.rolls.forEach(function (x) { if (!labelShown(x)) delete lb.chosen[x.rollId]; }); }
 
-  // 管理者の導線が止まった（FORBIDDEN_ROLE・サインインの答えが現場）: 画面・選び・印の本文を捨てる。結果を待つ印は元の操作 ID で照会する（表 甲）
+  // 印刷の操作を受け口に断られた（FORBIDDEN_ROLE ── 権限が管理者でも現場でもない）: 画面・選び・印の本文を捨てる。結果を待つ印は元の操作 ID で照会する（表 甲）
   function labelsStopped() {
     show('to-labels', false);
     // 出ている印の結果の文から、管理者でない人には押せない「刷れた」・選び直しの案内を除く（表 甲の文に替える）
@@ -3302,20 +3342,22 @@
     var p = state.pending;
     if (markWaiting()) { p.payload = null; p.label = null; afterRender(function () { if (state.pending === p && !p.inflight && p.phase !== 'sending' && canAct()) checkResult(); }); }
   }
-  function openLabels() {
+  // want: ロール詳細・生地詳細の「QRを印刷する」から開いたときの、初めから選んでおくもの { rollId } か { fabricId }。確かめの途中なら使わない
+  function openLabels(want) {
     if (!canAct() || !moveOk('listLabelRolls:')) return Promise.resolve(false);
+    state.labelsWant = want && state.labels.confirm === null ? want : null;
     state.labels.reset = state.view !== 'labels' && state.labels.confirm === null; // 開き直した: 選び・面・絞り込みを初めに戻す（確かめの途中なら保つ）
     return readLabels();
   }
   // human: 人が「読み直す」を押した（読めたら、前に外れた番号を出し終える）
   function readLabels(human) {
     if (!canAct()) return Promise.resolve(false);
-    if (!state.adminAllowed) { msg(L.TEXT.forbidden); renderAll(); return Promise.resolve(false); }
+    if (!mayPrint()) { msg(L.TEXT.forbidden); renderAll(); return Promise.resolve(false); }
     var seq = state.labelsSeq;
     state.labels.noEpoch = false;
     state.labels.stale = true; // 新しい一覧を読めるまで、前の一覧では刷らせない・印を付けさせない（読み直しの失敗も同じ ── 段 5 の補遺 §6.3）
     return navRead({ kind: 'listLabelRolls' }, function (r) {
-      if (!state.adminAllowed) { msg(L.TEXT.forbidden); return false; }
+      if (!mayPrint()) { msg(L.TEXT.forbidden); return false; }
       var d = dataOf(r), lb = state.labels;
       if (!Q.listValid(d)) { readFailed({ kind: 'failed', text: Q.TEXT.unconfirmed }, 'listLabelRolls:'); return false; }
       // 世代が無い（結果の分からない操作がある ── その対象のロールは一覧から一時的に消えうる）: 前の一覧・選び・外した印・照らしの待ちを残し、
@@ -3324,20 +3366,38 @@
       if (typeof r.reply.epoch !== 'number' && keep) { lb.noEpoch = true; if (seq !== state.labelsSeq) state.afterNav = { fabricId: null }; showView('labels'); return true; }
       if (lb.reset) { var kept = lb.confirm, said = lb.said; lb = state.labels = freshLabels(); lb.confirm = kept; if (said && !said.seen && said.seq !== state.resultSeq) lb.said = said; } // 見ないうちに別の操作の文に替わった印の結果は、開き直しても出す
       lb.loaded = true;
-      lb.rolls = groupByFabric(d.rolls);
+      lb.rolls = groupByFabric(d.rolls, lb.top);
       lb.epoch = typeof r.reply.epoch === 'number' ? r.reply.epoch : undefined; // 世代は全体の状態が通常のときだけ返る
       lb.stale = seq !== state.labelsSeq;
       if (lb.stale) state.afterNav = { fabricId: null }; // 送ったあとで古くなった: もう一度読む
       // 照らす。確かめの途中は、印の結果を待つ間（送った選びを変えない）と、古くなった一覧（失敗の答えは決まったあとに読んだ一覧で照らす）を除く。
       // 確かめを出していなければ、いつも照らす ── 見えない選びを残すと、あとの一覧で戻って 30 本を超える（Codex tg-s5-build 第2巡 B2-1）
       if (!lb.confirm || (!lb.stale && !ownWaiting())) matchLabels(human);
+      if (state.labelsWant && !lb.confirm) { var want = state.labelsWant; state.labelsWant = null; pickWanted(want); }
       showView('labels');
       return true;
     });
   }
-  function groupByFabric(rolls) {
+  // 頼まれたロール・生地を選んでおく。その生地を一覧の先頭に出す。ロール: 印刷済みでも選ぶ（刷り直し）。生地: 未印刷のロールを上限の本数まで
+  function pickWanted(want) {
+    var lb = state.labels;
+    var hit = lb.rolls.filter(function (x) { return want.rollId ? x.rollId === want.rollId : x.fabricId === want.fabricId; });
+    if (hit.length === 0) { lb.dropped = []; lb.wantNote = want.rollId ? 'このロールは、いまラベルを印刷できません' : 'この生地に、印刷できるロールはありません'; return; }
+    lb.top = hit[0].fabricId;
+    lb.rolls = groupByFabric(lb.rolls, lb.top);
+    var able = hit.filter(function (x) { return x.labelDateInvalid !== true; });
+    var fresh1 = able.filter(function (x) { return x.labelPrintedAt === ''; });
+    var pick = want.rollId ? able : fresh1.slice(0, Q.MARK_MAX);
+    if (want.rollId ? pick.some(function (x) { return x.labelPrintedAt !== ''; }) : fresh1.length === 0) lb.all = true; // 印刷済みも出す
+    if (!want.rollId && fresh1.length === 0) lb.wantNote = 'この生地のロールは、すべて印刷済みです。刷り直すロールを選んでください';
+    if (fresh1.length > pick.length && !want.rollId) lb.wantNote = '1 回に刷れるのは ' + Q.MARK_MAX + ' 本までです。残りは、もう一度印刷してください';
+    pick.forEach(function (x) { lb.chosen[x.rollId] = textOf(x.rollLabel); });
+  }
+  // top: 先頭に出す生地（無ければ受け取った順）
+  function groupByFabric(rolls, top) {
     var order = [], by = {};
     rolls.forEach(function (x) { var k = 'f:' + x.fabricId; if (!has(by, k)) { by[k] = []; order.push(k); } by[k].push(x); });
+    if (top && has(by, 'f:' + top)) order = ['f:' + top].concat(order.filter(function (k) { return k !== 'f:' + top; }));
     return order.reduce(function (a, k) { return a.concat(by[k]); }, []);
   }
   // 選びを新しい一覧に照らす。失敗の答えに ID が無かったとき（ask）は、外れたロールの文をここで決める
@@ -3415,12 +3475,12 @@
   // 「印刷する」: 選んだロールを一覧の順に面へ並べ、ブラウザの印刷を開く
   function printLabels() {
     var lb = state.labels, items = chosenRolls();
-    if (!labelsReady() || lb.confirm || lb.printing || items.length === 0 || items.length > Q.MARK_MAX) return;
+    if (!labelsReady() || lb.confirm || lb.printing || items.length === 0 || items.length > Q.MARK_MAX || lb.faces.length === 0) return;
     result('');
-    lb.dropped = []; lb.said = null;
+    lb.dropped = []; lb.said = null; lb.wantNote = '';
     clearPrint();
     var layer = $('print-layer');
-    var made = Q.sheetsOf(lb.start, items).every(function (faces) {
+    var made = Q.sheetsOf(lb.faces, items).every(function (faces) {
       var sheet = document.createElement('div');
       sheet.className = 'sheet';
       layer.appendChild(sheet);
@@ -3462,7 +3522,7 @@
   }
   // 印の答え（§6.3 の「答えの表」「分かれ方」「判じ方の順」）。どの行かは logic.js の markDecision が決め、ここは画面・選び・操作 ID を動かす
   function applyLabelOutcome(p, o, r) {
-    var d = L.markDecision({ query: o.viaQuery === true, code: codeOf(r), data: dataOf(r), sent: p.rollIds || [], o: o, admin: isAdminNow(), body: !!p.payload });
+    var d = L.markDecision({ query: o.viaQuery === true, code: codeOf(r), data: dataOf(r), sent: p.rollIds || [], o: o, admin: mayPrint(), body: !!p.payload }); // admin: 印刷を使ってよい人か
     var mine = !!p.payload; // いま出している確かめの印か（端末の記録から戻した印は別の操作 ID で、いまの確かめとは関わらない）
     var text = d.text, reread = false, lb = state.labels;
     if (d.keep) p.phase = d.way === 'resendable' && p.payload ? 'resendable' : 'unknown';
@@ -3470,11 +3530,12 @@
       state.pending = null;
       if (d.storeKeep) storeKeep[p.operationId] = true; else delete storeKeep[p.operationId];
     }
-    if (d.way === 'stopAdmin') { // 管理者の操作を拒まれた: 印刷の画面を閉じ、元の操作 ID で照会する（labelsStopped が始める）
+    if (d.way === 'stopAdmin') { // 操作を拒まれた: 印刷の画面を閉じ、元の操作 ID で照会する（denyLabels が始める）
+      denyLabels();
       stopAdmin();
       text = L.USER_FORBIDDEN_TEXT;
     } else if (d.way === 'success' || d.way === 'unverifiable' || d.way === 'restored') {
-      if (p.payload) { lb.confirm = null; lb.chosen = {}; lb.start = 1; lb.dropped = []; } // 送った選びを捨てる（戻した操作なら、いまの選びは別のもの）
+      if (p.payload) { lb.confirm = null; lb.chosen = {}; lb.faces = Q.ALL_FACES.slice(); lb.dropped = []; } // 送った選びを捨てる（戻した操作なら、いまの選びは別のもの）
       reread = true;
     } else if (d.way === 'notAccepted') reread = true;
     else if (d.way === 'failed' && d.byRoll) {
@@ -3543,7 +3604,7 @@
     var lb = state.labels;
     var conf = lb.confirm, waiting = ownWaiting(), ready = labelsReady();
     $('labels-f-new').checked = !lb.all; $('labels-f-all').checked = lb.all;
-    $('labels-start').value = String(lb.start);
+    Q.ALL_FACES.forEach(function (f) { var c = $('labels-face-' + f); c.checked = lb.faces.indexOf(f) >= 0; c.disabled = !!lb.printing; });
     // 選ぶ一覧
     var visible = conf ? [] : lb.rolls.filter(labelShown);
     if (labelRows.pickKey === null || labelRows.pickKey.length !== visible.length || visible.some(function (x, i) { return labelRows.pickKey[i] !== x; })) {
@@ -3556,10 +3617,10 @@
     }
     var n = chosenRolls().length;
     labelRows.pick.forEach(function (w) { var on = has(lb.chosen, w.id) && !w.bad; w.box.checked = on; w.box.disabled = w.bad || !!lb.printing || (!on && n >= Q.MARK_MAX); });
-    setText('labels-count', n + ' 本 ／ ' + Q.sheetCount(lb.start, n) + ' 枚');
+    setText('labels-count', n + ' 本 ／ ' + Q.sheetCount(lb.faces, n) + ' 枚');
     var empty = !conf && lb.loaded && visible.length === 0 ? (lb.all ? '印刷できるロールがありません' : '未印刷のロールはありません') : '';
     setText('labels-empty', empty); show('labels-empty', empty !== '');
-    $('labels-print').disabled = !ready || n === 0 || !!lb.printing;
+    $('labels-print').disabled = !ready || n === 0 || !!lb.printing || lb.faces.length === 0;
     // 刷れたロールの確かめ
     var cr = conf ? conf.map(function (x) { return x.roll; }) : [];
     if (labelRows.confKey === null || labelRows.confKey.length !== cr.length || cr.some(function (x, i) { return labelRows.confKey[i] !== x; })) {
@@ -3578,6 +3639,8 @@
     // 使えない理由と、外れたロール
     var reading = state.navLoading && state.navTarget === 'listLabelRolls:';
     var notes = [];
+    if (!conf && lb.wantNote !== '') notes.push(lb.wantNote);
+    if (!conf && lb.loaded && lb.faces.length === 0) notes.push('刷る面を 1 つ以上選んでください');
     if (lb.dropped.length > 0) notes.push(lb.dropped.join('・') + ' ── 状態が変わったため、選びから外しました');
     if (lb.said && !markSaid()) { notes.push('いま刷った分: ' + lb.said.text); if (state.view === 'labels') lb.said.seen = true; }
     if (lb.loaded && !reading) {
@@ -4954,6 +5017,8 @@
   function wire() {
     if (cfg.label) { setText('env-label', cfg.label); show('env-label', true); }
     $('list-search').addEventListener('input', function () { applySearch(); });
+    $('list-supplier').addEventListener('change', function () { applySearch(); });
+    $('list-instock').addEventListener('click', function () { var b = $('list-instock'); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); applySearch(); });
     if (window.addEventListener) window.addEventListener('resize', fitDock);
     $('list-reload').addEventListener('click', function () { loadList(); });
     $('to-admin').addEventListener('click', function () { state.jobs.jump = false; openAdmin(); }); // 帯から開けなかったあとの印を残さない
@@ -4992,12 +5057,14 @@
     $('labels-back').addEventListener('click', function () { loadList(); });
     $('labels-reload').addEventListener('click', function () { if (canAct() && !state.navLoading) readLabels(true); });
     ['labels-f-new', 'labels-f-all'].forEach(function (id) { $(id).addEventListener('change', function () { state.labels.all = $('labels-f-all').checked === true; dropHidden(); renderLabels(); fitDock(); }); });
-    $('labels-start').addEventListener('change', function () { state.labels.start = Math.min(6, Math.max(1, Number($('labels-start').value) || 1)); renderLabels(); });
+    Q.ALL_FACES.forEach(function (f) { $('labels-face-' + f).addEventListener('change', function () { state.labels.faces = Q.ALL_FACES.filter(function (x) { return $('labels-face-' + x).checked === true; }); renderLabels(); fitDock(); }); });
     $('labels-print').addEventListener('click', printLabels);
     $('labels-done').addEventListener('click', sendMark);
     $('labels-cancel').addEventListener('click', cancelConfirm);
-    $('roll-qr-open').addEventListener('click', function () { var roll = state.roll; if (!roll) return; state.rollQr = state.rollQr === roll.rollId ? null : roll.rollId; renderRoll(); });
-    $('roll-qr-save').addEventListener('click', function () { var b = $('roll-qr-box'); if (state.rollQr && b.zcItem) savePng(b.zcItem); });
+    $('roll-qr-print').addEventListener('click', function () { if (state.roll) openLabels({ rollId: state.roll.rollId }); });
+    $('fabric-qr-print').addEventListener('click', function () { if (state.fabricId) openLabels({ fabricId: state.fabricId }); });
+    $('fabric-fav').addEventListener('click', toggleFavorite);
+    $('list-fav').addEventListener('click', function () { var b = $('list-fav'); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); applySearch(); });
     $('result-qr-save').addEventListener('click', function () { var b = $('result-qr-box'); if (state.resultQr && b.zcItem) savePng(b.zcItem); });
     $('result-qr-roll').addEventListener('click', function () { var q = state.resultQr; if (q) openRoll(q.rollId); });
     $('result-qr-again').addEventListener('click', function () { var q = state.resultQr; if (q) openResultQr(q.rollId, q.label); });

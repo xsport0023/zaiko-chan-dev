@@ -88,6 +88,13 @@
       background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font-size: 15px; }
     textarea { min-height: 66px; }
     label { font-size: 15px; }
+    .pick { display: flex; align-items: center; gap: 10px; } .pick span { white-space: nowrap; } /* 仕入先で絞る（M-50a） */
+    .name-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .supplier { font-size: 13px; display: inline-block; white-space: nowrap; } .fname .supplier { margin-left: 6px; font-weight: 400; } /* 仕入先を名前の横に小さく（M-50d） */
+    .star { color: var(--amber); margin-right: 4px; } #fabric-fav[aria-pressed="true"] { color: var(--amber); } /* よく使う生地（M-50c） */
+    .faces { display: grid; grid-template-columns: 1fr 1fr; gap: 0; max-width: 260px; margin: 8px auto 0; border: 1px solid var(--sec-line); background: #fff; }
+    .faces label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border: 1px solid var(--line); cursor: pointer; } .faces label:has(input:not(:checked)) { color: var(--muted); background: var(--gray-soft); } /* 刷る面（用紙と同じ並び） */
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .toggle[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; } .toggle[aria-pressed="true"]::before { content: "✓ "; } /* 在庫がある生地だけ（M-50b） */
     .search { display: block; }
 
     /* 一覧の行（E-2・E-3）と写真の小さい写し（M-42） */
@@ -150,6 +157,7 @@
     .tick.center { transform: translateX(-50%); }
     .stepbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
     .stepbar button { padding: 8px 4px; }
+    #in-width-steps, #info-width-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } /* 生地幅は 6 つ（±1 m・±0.1 m・±0.01 m）を 3 列 2 行に */
     #intake-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } /* 入荷時の長さは 6 つ（±10 m・±1 m・±0.1 m）を 3 列 2 行に（E-32） */
     .seg { display: flex; gap: 6px; flex-wrap: wrap; }
     .seg label { flex: 1 1 0; min-height: 44px; min-width: 64px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--sec-line);
@@ -213,7 +221,7 @@
     .pair > input { flex: 1 1 auto; min-width: 0; }
     .pair > button:not(.primary) { flex: none; }
     .qr-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; vertical-align: -4px; margin-right: 8px; }
-    #view-scan .card > * + *, #labels-pick > * + *, #labels-confirm > * + *, #labels-pick-dock > * + *, #labels-confirm-dock > * + *, #roll-qr > * + *, #result-qr > * + * { margin-top: 10px; }
+    #view-scan .card > * + *, #labels-pick > * + *, #labels-confirm > * + *, #labels-pick-dock > * + *, #labels-confirm-dock > * + *, #result-qr > * + * { margin-top: 10px; }
     .qr-frame { position: relative; height: 235px; border-radius: 14px; overflow: hidden; background: #142b4b; }
     .qr-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
     .qr-guide { position: absolute; left: 50%; top: 50%; width: 145px; height: 145px; transform: translate(-50%, -50%); border: 2px dashed #8cb6fa; border-radius: 16px; }
@@ -227,7 +235,6 @@
     label.check + label.check { border-top: 1px solid var(--line); }
     input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: var(--blue); flex: none; }
     label.check:has(input:disabled) { opacity: .6; cursor: default; }
-    #labels-start { width: auto; }
 
     /* ラベル 1 面の図（画面の表示。印刷と同じ図形） */
     .qr-label svg { display: block; width: 100%; max-width: 360px; height: auto; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
@@ -301,19 +308,21 @@
 
   <section id="view-list" hidden>
     <div id="who-row" class="row"><span id="who" class="sub"></span><button type="button" id="switch-account" hidden>別のアカウントに替える</button></div>
-    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button><button type="button" id="to-labels" hidden>ラベルの印刷</button></div>
+    <div id="admin-row" class="row" hidden><span class="sub">管理</span><button type="button" id="to-admin" hidden>確認の一覧</button><span id="admin-badge" class="tag amber" hidden></span><button type="button" id="to-master" hidden>生地マスタ</button><button type="button" id="to-deletewait" hidden>削除待ち</button><button type="button" id="to-users" hidden>利用者</button></div>
     <button type="button" id="jobs-band" class="jobs-band" hidden></button>
     <div>
       <p class="eyebrow">FABRIC INVENTORY</p>
       <h1 id="list-heading">生地を探す</h1>
       <p class="sub">生地を選ぶと、ロールごとの残量を確かめられます。</p>
     </div>
-    <label class="search"><input type="search" id="list-search" placeholder="生地名・カラー・記号で探す" aria-label="生地名・カラー・記号で探す" autocomplete="off"></label>
+    <label class="search"><input type="search" id="list-search" placeholder="生地名・カラー・記号・仕入先で探す" aria-label="生地名・カラー・記号・仕入先で探す" autocomplete="off"></label>
+    <label id="list-supplier-row" class="pick" hidden><span class="sub">仕入先</span><select id="list-supplier"></select></label>
+    <div class="row"><button type="button" id="list-instock" class="toggle" aria-pressed="false">在庫がある生地だけ表示</button><button type="button" id="list-fav" class="toggle" aria-pressed="false">よく使う生地で絞り込み</button></div>
     <div class="section-heading"><h2>生地一覧</h2><span id="list-count" class="sub"></span><button type="button" id="list-reload">読み直す</button></div>
     <ul id="fabric-list" class="list"></ul>
     <p id="list-nomatch" class="sub" hidden></p>
     <div id="dock-list" class="dock">
-      <button type="button" id="to-scan" class="primary"><svg class="qr-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5m-8 0H3v-5m4-9h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0h3v3m-3 0v1"/></svg>QRを読む</button>
+      <div class="pair"><button type="button" id="to-scan" class="primary"><svg class="qr-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5m0 8v5h-5m-8 0H3v-5m4-9h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0h3v3m-3 0v1"/></svg>QRを読む</button><button type="button" id="to-labels">QRを印刷</button></div>
       <p class="sub center">現物が手元にあるときはQRからロールを開けます。</p>
     </div>
   </section>
@@ -347,6 +356,12 @@
     <div class="row"><button type="button" id="labels-reload">読み直す</button></div>
     <p id="labels-note" class="msg" style="white-space:pre-line" role="status" aria-live="polite" hidden></p>
     <div id="labels-pick">
+      <div class="card">
+        <h2>刷る面</h2>
+        <p class="sub">使用済みの面があれば、その面のチェックを外してください。1 枚目だけに効き、2 枚目からは 6 面すべてに刷ります。</p>
+        <div id="labels-faces" class="faces" role="group" aria-label="1 枚目で刷る面"><label><input type="checkbox" id="labels-face-1" checked> 印刷<span class="sr">（左上）</span></label><label><input type="checkbox" id="labels-face-2" checked> 印刷<span class="sr">（右上）</span></label><label><input type="checkbox" id="labels-face-3" checked> 印刷<span class="sr">（左中）</span></label><label><input type="checkbox" id="labels-face-4" checked> 印刷<span class="sr">（右中）</span></label><label><input type="checkbox" id="labels-face-5" checked> 印刷<span class="sr">（左下）</span></label><label><input type="checkbox" id="labels-face-6" checked> 印刷<span class="sr">（右下）</span></label></div>
+      </div>
+      <h2>刷るロール</h2>
       <div class="seg" role="group" aria-label="出すロール"><label><input type="radio" id="labels-f-new" name="labels-f" checked> 未印刷だけ</label><label><input type="radio" id="labels-f-all" name="labels-f"> 印刷済みも</label></div>
       <ul id="labels-list" class="rows"></ul>
       <p id="labels-empty" class="sub" hidden></p>
@@ -358,7 +373,7 @@
     </div>
     <div id="dock-labels" class="dock">
       <div id="labels-pick-dock">
-        <div class="row spread"><label for="labels-start">刷り始めの面</label><select id="labels-start"><option value="1">1（左上）</option><option value="2">2（右上）</option><option value="3">3（左中）</option><option value="4">4（右中）</option><option value="5">5（左下）</option><option value="6">6（右下）</option></select><strong id="labels-count"></strong></div>
+        <p class="center"><strong id="labels-count"></strong></p>
         <p class="sub">用紙は A4・余白なし・倍率 100% で刷ってください</p>
         <button type="button" id="labels-print" class="primary">印刷する</button>
       </div>
@@ -372,9 +387,10 @@
   <section id="view-fabric" hidden>
     <div class="fabric-head">
       <span id="fabric-head-thumb" class="thumb head-thumb"></span>
-      <div><h1 id="fabric-title"></h1><p id="fabric-sub" class="sub"></p></div>
+      <div><div class="name-row"><h1 id="fabric-title"></h1><span id="fabric-supplier" class="sub supplier"></span></div><p id="fabric-sub" class="sub"></p></div>
     </div>
     <p id="fabric-note" class="muted" hidden></p>
+    <div class="row"><button type="button" id="fabric-fav" aria-pressed="false" hidden>☆ よく使う生地に登録</button><button type="button" id="fabric-qr-print" hidden>QRを印刷する</button></div>
     <div id="fabric-summary"></div>
     <p id="fabric-deletewait" class="sub" hidden></p>
     <div class="section-heading"><h2>ロール一覧</h2><span id="fabric-rolls-count" class="sub" hidden></span></div>
@@ -484,11 +500,7 @@
       <h2>ロールの情報</h2>
       <dl id="roll-fields" class="kv"></dl>
     </div>
-    <button type="button" id="roll-qr-open" hidden>QR を出す</button>
-    <div id="roll-qr" class="card" hidden>
-      <div id="roll-qr-box" class="qr-label"></div>
-      <button type="button" id="roll-qr-save" class="primary">画像を保存</button>
-    </div>
+    <button type="button" id="roll-qr-print" hidden>QRを印刷する</button>
     <div id="roll-edit" class="row" hidden>
       <button type="button" id="corr-open">入荷時長さを直す</button>
       <button type="button" id="info-open">付帯情報を直す</button>
