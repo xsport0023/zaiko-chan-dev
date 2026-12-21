@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>在庫ちゃん</title>
+  <!-- ホーム画面に置いたときの絵（2026-12-21 ユーザーの画像。iPhone は apple-touch-icon を使う） -->
+  <link rel="apple-touch-icon" sizes="180x180" href="icon/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icon/icon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon/icon-192.png">
   <!--
     zaiko-chan 段 1 の画面（動く最小の画面。見た目・ゲージ・検索・写真は段 2〜段 5）。
     画面の受け入れの基準 docs/design/s1c-acceptance-20261123.md 第4版。
@@ -37,7 +41,10 @@
 
     /* 上の帯（M-30） */
     .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 60px;
-      padding: 3px max(14px, calc((100% - 640px) / 2 + 14px)); background: var(--surface); border-bottom: 1px solid var(--line); }
+      padding: 3px max(14px, calc((100% - 640px) / 2 + 14px)); background: var(--surface); border-bottom: 1px solid var(--line);
+      position: sticky; top: 0; z-index: 5; } /* 送っても上に残す（iPhone のホーム画面から開くと、流れた中身が時計の列の下でにじむ ── 2026-12-21） */
+    /* サインインが済んだら、Google の自動サインインの窓（重なり順 9999 の iframe）を必ず隠す: 残ると上のボタンを覆って押せなくする（2026-12-21） */
+    body:has(> main > #signin[hidden]) > iframe, body:has(> main > #signin[hidden]) > [id^="credential_picker"] { display: none !important; }
     .topbar .lead { display: flex; align-items: center; min-width: 0; }
     .brand { width: 33px; height: 33px; border-radius: 10px; background: var(--soft); color: var(--blue); display: grid; place-items: center; margin-right: 6px; }
     .back { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--blue); font-weight: 800; padding: 0 8px; margin: 0; border-radius: 9px; white-space: nowrap; }
@@ -175,7 +182,7 @@
     #result.ok { background: var(--teal-soft); color: var(--teal); border: 1px solid var(--ok-line); }
     #result.bad, #msg.bad { background: var(--danger-soft); color: var(--danger); } /* 結果の欄・読み込みの欄に出る失敗の文（E-52） */
     #result.wait { background: var(--amber-soft); color: var(--amber); } /* 送った保存の結果を待つ文（E-51） */
-    html { overflow-anchor: none; } /* ブラウザの送り位置の自動の補正を使わない: 戻した位置は app.js の applyHold が当てる（補正のあるブラウザと無いブラウザで同じにする ── tg-uilook-u5fix 第2巡 U5F2-1） */
+    html { overflow-anchor: none; scroll-padding-top: 72px; } /* ブラウザの送り位置の自動の補正を使わない: 戻した位置は app.js の applyHold が当てる（補正のあるブラウザと無いブラウザで同じにする ── tg-uilook-u5fix 第2巡 U5F2-1） */
     #restore-lines { list-style: none; padding: 0; margin: 6px 0; } /* 戻す前の確かめの行は、文の頭の「・」だけ（行の印「•」を重ねない ── U5 の K-7 の答え） */
     #pending-bar { background: var(--amber-soft); color: var(--amber); }
     #pending-bar button { margin: 6px 6px 0 0; }

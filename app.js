@@ -3611,7 +3611,25 @@
   }
   function renderDetails() {
     setText('detail-text', '符号: ' + textOf(state.last.code) + '\n受け口の版: ' + textOf(state.last.v) + '\n操作 ID: ' + textOf(state.last.operationId) +
-      (state.roll ? '\nロール: ' + textOf(state.roll.rollId) + '（更新番号 ' + textOf(state.roll.version) + '・世代 ' + textOf(state.rollEpoch) + '）' : ''));
+      (state.roll ? '\nロール: ' + textOf(state.roll.rollId) + '（更新番号 ' + textOf(state.roll.version) + '・世代 ' + textOf(state.rollEpoch) + '）' : '') + topProbe());
+  }
+  // 上の帯のボタンが押せる状態か（「詳しく」に出すだけ。iPhone で押せなくなった件の確かめ ── 2026-12-21）:
+  // 出ているボタンの真ん中で、いちばん手前にある部品がそのボタンかを見る。別の部品なら、その名前を出す。ページの外から足された窓（iframe）の数と位置も出す
+  function topProbe() {
+    var bar = $('topbar');
+    if (typeof document.elementFromPoint !== 'function' || typeof bar.querySelectorAll !== 'function') return '';
+    var out = [];
+    Array.prototype.forEach.call(bar.querySelectorAll('button'), function (b) {
+      var r = b.getBoundingClientRect();
+      if (!r.width) return;
+      var e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      out.push(b.id + ' ' + (e && b.contains(e) ? '○' : '×（' + (e ? e.tagName + '#' + e.id : '画面の外') + '）') + (b.disabled ? '・無効' : ''));
+    });
+    var frames = Array.prototype.filter.call(document.body.children, function (e) { return e.tagName === 'IFRAME' || /^credential_picker/.test(e.id); }).map(function (e) {
+      var r = e.getBoundingClientRect();
+      return e.id + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+    });
+    return '\n上のボタン: ' + (out.join('／') || '無し') + '\n外の窓: ' + (frames.join('／') || '無し') + '\n開き方: ' + (window.navigator.standalone ? 'ホーム画面' : 'ブラウザ');
   }
   function renderFooter() {
     setText('version', '画面 ' + L.UI_VERSION + '　受け口 ' + (state.last.v || '─'));
@@ -5092,6 +5110,7 @@
     storeLoad(); // 前にページを閉じたときの、結果を待つ保存（C-2 の 1-3）
     renderFooter();
     renderDetails();
+    $('details').addEventListener('toggle', renderDetails); // 開いたときの状態を出す
     renderPendingBar();
     initSignIn();
   }
