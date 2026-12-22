@@ -172,7 +172,11 @@
 
     /* 下の固定の帯（M-37） */
     .dock { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 640px; z-index: 5; margin: 0;
-      padding: 9px 18px calc(10px + env(safe-area-inset-bottom)); background: #f4f7fbf7; border-top: 1px solid var(--line); }
+      padding: 9px 18px calc(10px + env(safe-area-inset-bottom)); background: #f4f7fb; border-top: 1px solid var(--line); }
+    /* ボタンの下を生地一覧の「QRを読む」と同じ 36px 空ける ── スマートフォンの下端の操作（アプリを閉じる・切り替える）に触れないように（2026-12-22 ユーザー）。
+       生地一覧はボタンの下の文が、入荷登録は「送っています…」の行（18px）が、その分を取っている */
+    .dock:not(#dock-list) { padding-bottom: calc(36px + env(safe-area-inset-bottom)); }
+    #dock-intake.dock { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
     .dock > * + * { margin-top: 6px; }
     .dock .pair { display: flex; gap: 8px; align-items: stretch; }
     .dock .pair > button:not(.primary) { flex: none; }
