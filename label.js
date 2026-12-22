@@ -134,7 +134,9 @@
   // iPhone・iPad の印刷は、紙の四辺に 12.7 mm の余白を足し（@page の余白 0 は効かない）、入りきらない幅は縮める。A4 の幅のまま渡すと約 88% に縮み、
   // 上の段は下へ、下の段は上へずれた（2026-12-22 ユーザーの実機の写真で測った ── 横 0.88・縦 0.87。184.6 ÷ 210 ＝ 0.879）。
   // そこで、余白の内側に入る大きさの紙（IOS_SHEET）にして縮みを避け、余白の分だけ左上へ寄せて置く。刷る黒い所はどれも余白の内側にある（QR の左端で 0.7 mm の余裕）
-  var IOS_SHEET = { inset: 12.7, width: 184, height: 270 };
+  // ★ 高さ: 270 では空白の 2 ページ目が出た（2026-12-22 実機。下の URL と日付の分、使える高さが計算より低いとみている）。前に 1 枚に収まった 261.0 より小さく、
+  //   6 行がどれも一番長い名前で要る 260.5 より大きくする
+  var IOS_SHEET = { inset: 12.7, width: 184, height: 260.8 };
   function isIos(nav) { return !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent || '') || (/Mac/.test(nav.platform || '') && nav.maxTouchPoints > 1)); } // iPad は Mac と名乗る
   function facePos(n) { return { left: SHEET.left + SHEET.stepX * ((n - 1) % 2), top: SHEET.top + SHEET.stepY * Math.floor((n - 1) / 2) }; }
   var ALL_FACES = [1, 2, 3, 4, 5, 6];
