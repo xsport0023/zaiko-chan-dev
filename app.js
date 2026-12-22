@@ -3597,13 +3597,29 @@
     });
     if (!made) { clearPrint(); resultBad('op', Q.TEXT.cannotMake); renderAll(); return; } // 1 本でも作れなければ刷らない
     lb.printing = items;
+    lb.printSign = false; lb.printHint = false;
     renderAll();
-    window.print();
+    try { window.print(); } catch (e) { /* 開けなかった: 下の時間切れで知らせる */ }
+    // 窓が閉じた合図（afterprint）が来ない端末でも黙り込まない: 少し待って来なければ、同じ確かめへ進む。窓が開いた合図も無ければ案内を添える
+    setTimeout(function () {
+      if (state.labels !== lb || lb.printing !== items) return;
+      lb.printHint = !lb.printSign;
+      printEnded();
+    }, PRINT_WAIT_MS);
   }
-  // 印刷の窓が閉じた（刷ったか・やめたかは分からない）: 刷れたロールの確かめを出す
-  function afterPrinted() {
+  var PRINT_WAIT_MS = 3000;
+  function printOpened() { state.labels.printSign = true; } // beforeprint
+  function afterPrinted() { // afterprint
     var lb = state.labels;
-    clearPrint();
+    lb.printSign = true;
+    if (lb.printHint) { lb.printHint = false; renderAll(); }
+    printEnded();
+  }
+  // 印刷の窓が閉じた（刷ったか・やめたかは分からない）: 刷れたロールの確かめを出す。
+  // ★ ここで刷る中身（print-layer）を消さない: iPhone は窓を出した時点で afterprint を出し、プリンターや用紙を選ぶとページを作り直す。先に消すと白紙になる
+  //   （2026-12-22 ユーザーの実機、iOS 27.3.1）。確かめが終わったときに renderLabels が消す
+  function printEnded() {
+    var lb = state.labels;
     if (!lb.printing) return;
     lb.confirm = lb.printing.map(function (x) { return { roll: x, on: true }; });
     lb.printing = null;
@@ -3704,6 +3720,7 @@
   var labelRows = { pickKey: null, pick: [], confKey: null, conf: [] }; // 出している行（中身が替わったときだけ描き直す）
   function renderLabels() {
     var lb = state.labels;
+    if (!lb.printing && !lb.confirm) clearPrint(); // 刷る中身は、確かめが終わるまで残す（printEnded の注）
     var conf = lb.confirm, waiting = ownWaiting(), ready = labelsReady();
     $('labels-f-new').checked = !lb.all; $('labels-f-all').checked = lb.all;
     Q.ALL_FACES.forEach(function (f) { var c = $('labels-face-' + f); c.checked = lb.faces.indexOf(f) >= 0; c.disabled = !!lb.printing; });
@@ -3750,6 +3767,7 @@
       else if (lb.stale) { if (lb.noEpoch) notes.push(Q.TEXT.noEpoch); notes.push(Q.TEXT.notReread); }
       else if (typeof lb.epoch !== 'number') notes.push(Q.TEXT.noEpoch);
     }
+    if (conf && lb.printHint) notes.unshift(Q.TEXT.printNoSign);
     setText('labels-note', notes.join('\n')); show('labels-note', notes.length > 0);
     $('labels-reload').disabled = !canAct() || state.navLoading;
   }
@@ -5175,6 +5193,7 @@
     $('result-qr-roll').addEventListener('click', function () { var q = state.resultQr; if (q) openRoll(q.rollId); });
     $('result-qr-again').addEventListener('click', function () { var q = state.resultQr; if (q) openResultQr(q.rollId, q.label); });
     $('result-qr-close').addEventListener('click', closeResultQr);
+    window.addEventListener('beforeprint', printOpened);
     window.addEventListener('afterprint', afterPrinted);
     takeEntry();
     $('master-back').addEventListener('click', function () { loadList(); });
