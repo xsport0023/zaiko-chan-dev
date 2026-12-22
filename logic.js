@@ -24,7 +24,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UI_VERSION = 'ui-s7-5'; // 生地幅を 0.01 m きざみに・ラベルの印刷を現場にも・刷る面を選ぶ・仕入先を名前の横に・よく使う生地（2026-12-21）。前は ui-s7-4: 生地一覧を仕入先でも探せる・仕入先のプルダウン・在庫がある生地だけ表示（2026-12-21）。前は ui-s7-3: サインインのあと Google の窓を隠す・上の帯を固定に戻す・「詳しく」に上のボタンの状態（2026-12-21）。前は ui-s7-2: 上の帯の固定（ui-s7-1）をやめた ── iPhone の実機で帯のボタンが押せなくなった。ホーム画面のアイコンは残す（2026-12-21、計画 zc-2026-12-s7）。前は ui-s6a-1: 計画 zc-2026-12-s6a の C3（夜の処理の欄と注意の帯・削除済みの番号と日付・削除待ちの日数を設定から・ID を読めない行の本数）。前は ui-s5-2: 計画 zc-2026-12-s5 の C4（ラベルに載せる項目・右上の「QRを読む」・待つ間の動き）。前は ui-s5-1: 計画 zc-2026-12-s5 の C2（QR の読み取り・ラベルの印刷・QR の表示）。前は ui-s4d-2: 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
+  var UI_VERSION = 'ui-s7-7'; // 使用者・廃棄者の名前を必須にした（ユーザーの希望 2026-12-22）。前版はui-s7-6: 認証後の現場マニュアルを追加。前版はui-s7-5。生地幅を 0.01 m きざみに・ラベルの印刷を現場にも・刷る面を選ぶ・仕入先を名前の横に・よく使う生地（2026-12-21）。前は ui-s7-4: 生地一覧を仕入先でも探せる・仕入先のプルダウン・在庫がある生地だけ表示（2026-12-21）。前は ui-s7-3: サインインのあと Google の窓を隠す・上の帯を固定に戻す・「詳しく」に上のボタンの状態（2026-12-21）。前は ui-s7-2: 上の帯の固定（ui-s7-1）をやめた ── iPhone の実機で帯のボタンが押せなくなった。ホーム画面のアイコンは残す（2026-12-21、計画 zc-2026-12-s7）。前は ui-s6a-1: 計画 zc-2026-12-s6a の C3（夜の処理の欄と注意の帯・削除済みの番号と日付・削除待ちの日数を設定から・ID を読めない行の本数）。前は ui-s5-2: 計画 zc-2026-12-s5 の C4（ラベルに載せる項目・右上の「QRを読む」・待つ間の動き）。前は ui-s5-1: 計画 zc-2026-12-s5 の C2（QR の読み取り・ラベルの印刷・QR の表示）。前は ui-s4d-2: 計画 zc-2026-12-s4d の C4（V-1 の答え「A ほかの欄にそろえる」── メールの欄を欄の見た目の決まりに入れた）。前は ui-s4d-1: 計画 zc-2026-12-s4d の C2（利用者の管理 ── 段 4 の補遺 第3部 §38・§40・§40.1）。前は ui-photospeed-1: 計画 zc-2026-12-photospeed の P1（写真をまとめて読む getPhotos・一覧は見えている行だけ・復元の欄の送り位置 H-1 ── 段 4 の補遺 第1部 第20版 §8.3a）。前は ui-s4c-2: 計画 zc-2026-12-s4c の C4（実機の答えの直し ── 削除待ちの一覧の行をカードに・「丸ごと廃棄」「誤登録の取消」の文字を danger に）。前は ui-s4c-1: 計画 zc-2026-12-s4c の C2（ロールの丸ごとの廃棄・誤登録の取消・その戻しと、削除待ちの一覧 ── 段 4 の補遺 第2部 §29・§29.1・§31 の 5〜7c）。前は ui-uilook-3: 計画 zc-2026-12-uilook の U5（入荷登録の 1 段目の主ボタンの文「次へ（長さの登録）」・入荷時の長さの段に ±10 m のボタン・0 m の保存の確かめの文 ── ユーザーの指示）。前は ui-uilook-2: 計画 zc-2026-12-uilook の U5（実機の答えの直し ── 見た目の基準 第5版: ゲージをモックの部品に・送り位置ほか）。前は ui-uilook-1: // 計画 zc-2026-12-uilook の U3（画面の見た目の仕上げ ── 見た目の基準 uilook-acceptance 第3版）。前は ui-rollattrs-1。前は ui-s4b-1: // 計画 zc-2026-12-s4b の C2（生地マスタと写真・生地の確認中 ── 段 4 の補遺 第1部 第10版 §7・§8・§10・§14 の 6）。前は ui-s3b-1: // 計画 zc-2026-12-s3b の C2（復元・要確認の印の一覧・確認済みにする ── 段 3 の補遺 第9版 §8.4・§10・§14 の 7）。前は ui-s2c3-1: // 計画 zc-2026-12-s2c3 の C3（入荷時長さの訂正と付帯情報の編集 ── C0 ③④・段 2 の補遺 第2部 §18）。前は ui-s2c2-2: // 計画 zc-2026-12-s2c2 の C6 の前の直し（保存の成功の返事で生地の前に読んだ中身の行を差し替える ── 対応表 §15・U-2）。前は ui-s2c2-1: 計画 zc-2026-12-s2c2 の C1（保存を待たずに次へ・自動のサインイン・種別の既定・ゲージ・履歴）。前は ui-s2c-1: 計画 zc-2026-12-s2c1 の C1（入荷登録の画面）。前は ui-s2s-2（S-2・S-3・S-5）、ui-s2s-1（開発用の道 L-7・底を測る道具）、段 2 の中の最後は ui-s2b-2
   var WAIT_MS = 30000; // 画面の待ちの上限（補遺 §6。AC-U-8 第5版 ── 段 2 の M-2。錠を待つ上限 10 秒は受け口の側で変えない）
   var REASON_MAX = 500; // 保存のコメントの上限（受け口 12_entry.gs の parseRequest_ と同じ。AC-U-W-12）
   var CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -536,14 +536,33 @@
     return reason === undefined || reason === null || (typeof reason === 'string' && reason.length <= REASON_MAX);
   }
 
+  // ---- 使用者・廃棄者の名前（ユーザーの希望 2026-12-22 ── 使用・廃棄の保存と丸ごと廃棄で必須。形は受け口 08_w1.gs の personOk_ と同じ） ----
+  var PERSON_MAX = 50, PERSON_KEEP = 12;
+  function personText(v) { return typeof v === 'string' ? v.trim() : ''; }
+  function personOk(v) { var t = personText(v); return t !== '' && t.length <= PERSON_MAX && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(t); }
+  /** 名前の欄の呼び方: 廃棄のときは「廃棄者」、ほかは「使用者」 */
+  function personLabel(chosen) { return chosen === 'discard' ? '廃棄者' : '使用者'; }
+  /** 端末に残した文字を名前の並び（新しい順）に解く。読めなければ空 */
+  function personsOf(text) {
+    var a;
+    try { a = JSON.parse(text); } catch (e) { return []; }
+    return Array.isArray(a) ? a.filter(function (x, i) { return typeof x === 'string' && personText(x) === x && personOk(x) && a.indexOf(x) === i; }).slice(0, PERSON_KEEP) : [];
+  }
+  /** 使った名前を先頭に足した並び（重ねない・多ければ古いものから落とす） */
+  function personsWith(list, name) {
+    var t = personText(name);
+    return personOk(t) ? [t].concat(list.filter(function (x) { return x !== t; })).slice(0, PERSON_KEEP) : list;
+  }
+
   /**
-   * 保存の要求の本文（トークンは呼ぶ側が足す）。s: { operationId, roll, adjusted, chosen, reason }
+   * 保存の要求の本文（トークンは呼ぶ側が足す）。s: { operationId, roll, adjusted, chosen, person, reason }
    * 減らすときだけ saveType（use・discard）を入れる。コメントは前後の空白を除いて、空でなければ入れる。
    */
   function savePayload(s) {
     var body = { kind: 'saveRemaining', operationId: s.operationId, rollId: s.roll.rollId, version: s.roll.version, remainingUnits: s.adjusted };
     var type = saveTypeFor(s.roll.remainingUnits, s.adjusted, s.chosen);
     if (type) body.saveType = type;
+    if (type === 'use' || type === 'discard') body.person = personText(s.person);
     var r = typeof s.reason === 'string' ? s.reason.trim() : '';
     if (r !== '') body.reason = r;
     return body;
@@ -725,7 +744,7 @@
 
   /**
    * 保存ボタンを押せるか（AC-U-W-2・AC-U-R-5・AC-U-W-4・AC-U-Q-11・AC-U-W-12）。
-   * s: { editable, epoch, current, adjusted, chosen, reason, busy, pending }
+   * s: { editable, epoch, current, adjusted, chosen, person, reason, busy, pending }。減らすときは名前も必須
    */
   function canSave(s) {
     if (!s || s.busy || s.pending) return false;
@@ -734,7 +753,7 @@
     if (typeof s.epoch !== 'number') return false;
     if (typeof s.current !== 'number' || typeof s.adjusted !== 'number') return false;
     if (s.adjusted === s.current) return false;
-    if (s.adjusted < s.current && saveTypeFor(s.current, s.adjusted, s.chosen) === null) return false;
+    if (s.adjusted < s.current && (saveTypeFor(s.current, s.adjusted, s.chosen) === null || !personOk(s.person))) return false;
     return true;
   }
 
@@ -1079,6 +1098,7 @@
     // 段 4 の補遺 第2部（基準 AC-U-DW-9 ── ★ 名前は案）
     retire_discard: '丸ごと廃棄', retire_cancel: '誤登録の取消', unretire: '廃棄・取消の戻し',
     auto_delete: '自動削除' }; // 段 6 の補遺 第1部 §7.3
+  var PERSON_TYPE = { use: '使用者', discard: '廃棄者', retire_discard: '廃棄者' }; // 名前を持つ履歴の種別と呼び方
   var FABRIC_COLS = ['maker_item_no', 'fabric_name', 'color', 'default_supplier', 'standard_length_units', 'note']; // 生地の変更の changedFields の列（受け口 17_fabric.gs）
   var FABRIC_COL_LABEL = { maker_item_no: '品番', fabric_name: '生地名', color: 'カラー', default_supplier: '仕入先', standard_length_units: '標準の長さ', note: '備考' };
   // 履歴の changedFields の列の名前（C0 ③ 3-5。属性変更は欄の名前だけを出し、値は出さない）
@@ -1102,6 +1122,7 @@
       var after = function (k, x) { return k === WIDTH_COL ? (x === '' || isWidth(x)) : typeof x === 'string'; };
       return keys.every(function (k) { return INFO_COLS.indexOf(k) >= 0 && cell(cf[k][0]) && after(k, cf[k][1]); });
     }
+    if (own(PERSON_TYPE, type)) return keys.length === 1 && keys[0] === 'person_name' && cf.person_name[0] === '' && personOk(cf.person_name[1]);
     if (type === 'fabric_edit') {
       // 受け口 10_read.gs の changedFieldsS4_ と同じ（補遺 第13版 §8.4）: 文字の列は前後とも文字・標準の長さは変更前が空か 0 以上の整数で変更後が空か 1 以上の整数・前後が違う
       var stdBefore = function (x) { return x === '' || nonNegInt(x); };
@@ -1146,6 +1167,7 @@
       var fnames = FABRIC_COLS.filter(function (c) { return own(cf, c); }).map(function (c) { return FABRIC_COL_LABEL[c]; });
       if (fnames.length > 0) extra = '変えた欄: ' + fnames.join('・');
     }
+    if (cf && own(PERSON_TYPE, it.operationType)) extra = PERSON_TYPE[it.operationType] + ': ' + cf.person_name[1];
     // 復元の行の参照先（段 3 の補遺 §8.1・§8.4 ── occurredAt・missing・invalid の 3 つ。moved は段 6）
     if (it.operationType === 'restore' && it.restoredFrom && typeof it.restoredFrom === 'object') {
       var rf = it.restoredFrom;
@@ -1256,13 +1278,15 @@
   /** 理由が送れるか（廃棄・取消は空白だけでない・どれも 500 字まで ── 受け口 12_entry.gs の parseRetireRequest_ と 19_retire.gs の 7） */
   function retireReasonOk(mode, reason) { var f = retireForm(mode); return !!f && restoreReasonOk(reason, f.required); }
   /** 送る本文（受け口 parseRetireRequest_ の許すキーだけ）。戻しは理由が空なら理由のキーを付けない（§29.1 の送り直し ── 理由のキーが無い本文も送り直せる） */
-  function retirePayload(operationId, roll, mode, reason) {
+  function retirePayload(operationId, roll, mode, reason, person) {
     if (mode === 'unretire') {
       var u = { kind: 'unretireRoll', operationId: operationId, rollId: roll.rollId, version: roll.version };
       if (typeof reason === 'string' && reason !== '') u.reason = reason;
       return u;
     }
-    return { kind: 'retireRoll', operationId: operationId, rollId: roll.rollId, version: roll.version, mode: mode, reason: reason };
+    var b = { kind: 'retireRoll', operationId: operationId, rollId: roll.rollId, version: roll.version, mode: mode, reason: reason };
+    if (mode === 'discard') b.person = personText(person); // 廃棄者の名前（丸ごと廃棄だけ）
+    return b;
   }
   /** 廃棄・取消の札の語（状態 lifecycle ── 知らない値は空） */
   function retireLabel(lifecycle) { return lifecycle === 'discarded' ? '廃棄' : lifecycle === 'cancelled' ? '取消' : ''; }
@@ -2049,6 +2073,7 @@
     INTAKE: INTAKE, countStep: countStep, lengthStep: lengthStep, stdOf: stdOf, lengthsForCount: lengthsForCount, intakeLengthText: intakeLengthText, intakeNextLabel: intakeNextLabel,
     outOfTolerance: outOfTolerance, todayText: todayText, calendarDate: calendarDate, intakeProblems: intakeProblems, registerPayload: registerPayload, intakeConfirmLines: intakeConfirmLines,
     longestIntakeForm: longestIntakeForm,
+    PERSON_MAX: PERSON_MAX, personText: personText, personOk: personOk, personLabel: personLabel, personsOf: personsOf, personsWith: personsWith,
     changedFieldsValid: changedFieldsValid, ownerProblem: ownerProblem, OWNER_SELF: OWNER_SELF, FACE_SIDES: FACE_SIDES, widthText: widthText, isWidth: isWidth, WIDTH_STEPS: WIDTH_STEPS, widthStep: widthStep, widthChoiceButtons: widthChoiceButtons, widthSettingOf: widthSettingOf, intakeHeadProblems: intakeHeadProblems, // 基準 AC-RA-U-*
     INTAKE_SERIES: INTAKE_SERIES, INTAKE_SERIES_REPEAT: INTAKE_SERIES_REPEAT,
     isReply: isReply, readOutcome: readOutcome, signinOutcome: signinOutcome, saveOutcome: saveOutcome, queryOutcome: queryOutcome,
