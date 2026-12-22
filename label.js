@@ -131,6 +131,11 @@
   // ---- 用紙と面 ----
 
   /** 面 n（1〜6）の左上（用紙の左上から） */
+  // iPhone・iPad の印刷は、紙の四辺に 12.7 mm の余白を足し（@page の余白 0 は効かない）、入りきらない幅は縮める。A4 の幅のまま渡すと約 88% に縮み、
+  // 上の段は下へ、下の段は上へずれた（2026-12-22 ユーザーの実機の写真で測った ── 横 0.88・縦 0.87。184.6 ÷ 210 ＝ 0.879）。
+  // そこで、余白の内側に入る大きさの紙（IOS_SHEET）にして縮みを避け、余白の分だけ左上へ寄せて置く。刷る黒い所はどれも余白の内側にある（QR の左端で 0.7 mm の余裕）
+  var IOS_SHEET = { inset: 12.7, width: 184, height: 270 };
+  function isIos(nav) { return !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent || '') || (/Mac/.test(nav.platform || '') && nav.maxTouchPoints > 1)); } // iPad は Mac と名乗る
   function facePos(n) { return { left: SHEET.left + SHEET.stepX * ((n - 1) % 2), top: SHEET.top + SHEET.stepY * Math.floor((n - 1) / 2) }; }
   var ALL_FACES = [1, 2, 3, 4, 5, 6];
   /** 使う枚数。faces: 1 枚目で刷る面の並び。1 つも選ばれていなければ 0 枚（刷れない） */
@@ -321,7 +326,7 @@
   return {
     TEXT: TEXT, MARK_MAX: MARK_MAX, SHEET: SHEET, BOX: BOX, QR_VERSION: QR_VERSION,
     deletedText: deletedText, qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, rollLabelOf: rollLabelOf,
-    ALL_FACES: ALL_FACES, facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
+    IOS_SHEET: IOS_SHEET, isIos: isIos, ALL_FACES: ALL_FACES, facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
     measurer: measurer, svgOf: svgOf, canvasOf: canvasOf, listValid: listValid, reconcile: reconcile, printedText: printedText, valueText: valueText,
   };
 });

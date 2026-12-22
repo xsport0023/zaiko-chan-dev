@@ -3582,15 +3582,17 @@
     lb.dropped = []; lb.said = null; lb.wantNote = '';
     clearPrint();
     var layer = $('print-layer');
+    var ios = Q.isIos(window.navigator), inset = ios ? Q.IOS_SHEET.inset : 0; // iPhone は紙に余白を足すので、その分を引いて置く（label.js の IOS_SHEET）
     var made = Q.sheetsOf(lb.faces, items).every(function (faces) {
       var sheet = document.createElement('div');
       sheet.className = 'sheet';
+      if (ios) { sheet.style.width = Q.IOS_SHEET.width + 'mm'; sheet.style.height = Q.IOS_SHEET.height + 'mm'; }
       layer.appendChild(sheet);
       return faces.every(function (f) {
         var item = labelItem(f.item), m = modulesFor(item);
         if (!m) return false;
         var svg = Q.svgOf(document, item, m, measureText()), at = Q.facePos(f.face);
-        svg.style.left = at.left + 'mm'; svg.style.top = at.top + 'mm'; svg.style.width = Q.SHEET.faceWidth + 'mm'; svg.style.height = Q.SHEET.faceHeight + 'mm';
+        svg.style.left = (at.left - inset) + 'mm'; svg.style.top = (at.top - inset) + 'mm'; svg.style.width = Q.SHEET.faceWidth + 'mm'; svg.style.height = Q.SHEET.faceHeight + 'mm';
         sheet.appendChild(svg);
         return true;
       });
