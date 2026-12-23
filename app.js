@@ -554,6 +554,7 @@
   // noPrompt: 自動のサインインを試さない（「別のアカウントに替える」── 同じアカウントで自動で入り直さないように）
   function needSignin(text, noPrompt) {
     closeGuide();
+    if (countUi) countUi.suspend();
     state.authed = false;
     stopCamera(); // 受け口が本人を通していない間はカメラを動かさない（段 5 の補遺 §6.1）
     if (state.view !== 'signin') state.resumeView = state.view;
@@ -740,6 +741,7 @@
 
   // 本人が替わったとき: 前の本人の画面・入力・結果・帯・「詳しく」をまとめて消し、前の本人には操作 ID だけを残す（AC-U-S-4）
   function switchPerson() {
+    if (countUi) countUi.reset(); // 点数管理の画面・入力・結果を待つ保存も残さない
     // 前の本人に残すのは、受け口へ送り始めた保存だけ。送りを待っていただけの保存は送っていないので、照会へ回さない（第2巡 R2-1）
     if (state.pending && state.pending.transmitted !== false) state.aside.push({ sub: state.pending.sub, operationId: state.pending.operationId, kind: state.pending.kind, label: L.isUserKind(state.pending.kind) ? null : state.pending.label || null, rollId: state.pending.rollId || null, flagId: state.pending.flagId || null, fabricId: state.pending.fabricId || null, labelFabricId: state.pending.labelFabricId || state.pending.fabricId || null, labelStyle: state.pending.labelStyle || null, labelTail: state.pending.labelTail, version: typeof state.pending.version === 'number' ? state.pending.version : null, mode: state.pending.mode || null, userId: state.pending.userId || null, rollIds: state.pending.rollIds || null, fromStore: !!state.pending.fromStore }); // 残すのは操作 ID と、どのロールかの名前だけ（本文は残さない ── AC-U-W-15。補遺 §2.3 の 3・AC-U-S-4 ── Codex 第2巡 R2-2）
     state.pending = null;
@@ -817,6 +819,7 @@
   // サインインを送る時点の区切り（対応表 §0.1）。待っている返事をすべて無効にし、待ちの印を戻し、画面を閉じる
   function beginSignin() {
     closeGuide();
+    if (countUi) countUi.suspend();
     state.gen += 1; // 区切りの前に送ったどの返事も、もう効かせない（読み取り・保存・照会・開発用の印・「詳しく」）
     devSeparate();
     state.authed = false;
@@ -896,7 +899,10 @@
         if (!state.authed) { if (!state.resumeView) state.resumeView = back; return; } // 照会がサインインし直しを求めた（C2-R15）。戻る先は保つ
         var entry = state.entry; // 標準カメラから入ったときの値（段 5 の補遺 §6.2 の 3）: 1 回だけ使う
         state.entry = null;
-        if (state.navLoading || state.view !== 'signin') return; // 利用者がもう別の画面へ移り始めた（帯から開いた など）
+        if (state.navLoading || state.view !== 'signin') { if (countUi) countUi.release(); return; } // 利用者がもう別の画面へ移り始めた（帯から開いた など）
+        var itemId = entry && entry.itemId ? entry.itemId : null; // 標準カメラから開いた点数管理の商品: 下は一覧にして、上に商品を出す
+        if (countUi) countUi.signedIn({ first: !back && !entry && !state.pending && state.aside.length === 0, itemId: itemId }); // 結果を待つ生地の保存が在れば、帯が見えるように入り口を出さない
+        if (itemId) entry = null;
         if (entry && entry.ids) { showScan(); return lookupQr(entry.ids, true); }
         if (entry) { // 値の形が違う（§6.2 の 4）: 一覧へ
           if (listed && decision !== 'queryFirst') { renderList(listed, false, Date.now(), listedSerial); msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); return; }
@@ -3247,6 +3253,8 @@
     try { text = decodeFrame(v); } catch (e) { text = null; } // 読めないこまは飛ばす
     if (text === null) { nextFrame(gen); return; }
     stopCamera(); // 読めたらすぐに止める（二度送らない）
+    var itemId = countUi ? Q.parseItemQr(text, cfg.pageUrl) : null;
+    if (itemId) { loadList(); countUi.openItem(itemId); return; } // 点数管理の商品（下は生地の一覧に戻しておく）
     var ids = Q.parseQr(text, cfg.pageUrl);
     if (!ids) { msg(Q.TEXT.unsupported, 'read', 'bad'); renderAll(); return; }
     lookupQr(ids);
@@ -3328,9 +3336,10 @@
   }
   // 標準カメラから開いたとき（§6.2）: 3 つの値をページの中だけに持ち、URL から消す
   function takeEntry() {
-    var e = Q.takeEntry(window.location.search);
+    var it = countUi ? Q.takeItemEntry(window.location.search) : { found: false }; // 点数管理の商品（混ざった形は、対応しない QR として扱う）
+    var e = it.found ? it : Q.takeEntry(window.location.search);
     if (!e.found) return;
-    state.entry = { ids: e.ids };
+    state.entry = it.found ? { ids: null, itemId: it.itemId } : { ids: e.ids };
     try { window.history.replaceState(null, '', window.location.pathname + e.search + (window.location.hash || '')); } catch (x) { /* 消せなくても照合は続ける */ }
   }
 
@@ -3424,6 +3433,64 @@
   // 「印刷する」「刷れた」を押してよい土台: 通っている利用者（管理者・現場）・読み取りの途中でない・結果を待つ操作が無い・世代の付いた新しい一覧
   function labelsReady() { var lb = state.labels; return canAct() && mayPrint() && !state.navLoading && !state.pending && lb.loaded && !lb.stale && typeof lb.epoch === 'number'; }
   function clearPrint() { clear($('print-layer')); }
+
+  // ---- 点数管理（count.js ── 計画 zc-2026-12-count）へのつなぎ。count.js が無ければ何もしない ----
+  var countUi = null, countPrinting = false; // countPrinting: 点数管理のラベルを刷る中身が入っている（生地の描き直しで消さない）
+  function countModules(item) {
+    var content = Q.itemQrContent(cfg.pageUrl, item.itemId);
+    if (content === null || typeof window.qrcode !== 'function') return null;
+    try { return Q.modulesOf(content, window.qrcode); } catch (e) { return null; }
+  }
+  // 点数管理の要求を送る。返す: { kind, code, data, epoch, text }。サインインし直しが要る答えは、生地と同じ扱い（kind は 'signin'）
+  function countCall(body) {
+    if (!canAct()) return Promise.resolve({ kind: 'signin', text: L.TEXT.reauth });
+    return callApi(withToken(body)).then(function (r) {
+      if (!fresh(r)) return { kind: 'dropped', text: '' };
+      note(r);
+      var code = codeOf(r), o = L.readOutcome(r.transport, code === 'DONE' ? 'OK' : code);
+      if (o.kind === 'expired' || o.kind === 'reauth' || o.kind === 'account') { if (o.kind === 'account') state.noAutoPrompt = true; needSignin(o.text, o.kind === 'account'); renderAll(); return { kind: 'signin', text: o.text }; }
+      return { kind: o.kind, code: code, data: dataOf(r), epoch: r.transport === 'response' ? r.reply.epoch : undefined, text: o.text };
+    });
+  }
+  function mountCount() {
+    if (!window.ZcCount) return;
+    countUi = window.ZcCount.mount({
+      document: document, call: countCall, openScan: openScan, persons: persons, rememberPerson: rememberPerson, personOk: L.personOk, personText: L.personText,
+      isAdmin: function () { return !!state.user && state.user.role === 'admin'; },
+      confirm: function (text) { return window.confirm(text); },
+      icons: window.ZC_TILE_ICONS || {}, // 入り口のボタンの絵（tile-icons.js）
+      photo: { // 商品の写真: 縮める処理と、まとめて読んだ返事の確かめは生地と同じ部品
+        loading: L.PHOTO_TEXT.loading, retiredLine: L.retiredLine,
+        shrink: function (file) { return (typeof window.ZcShrinkPhoto === 'function' ? window.ZcShrinkPhoto : shrinkPhoto)(file); },
+        read: function (r, itemId, photoId) {
+          if (r.code !== 'OK') return { text: L.photoReadText(r.code ? 'response' : 'none', r.code) };
+          var it = L.photosItemsOf(r.data)[photoId];
+          if (it && it.fabricId === itemId && it.code === 'OK' && L.photoDataValid(it, photoId, 'thumb')) return { url: 'data:image/jpeg;base64,' + it.data };
+          return { text: it && typeof it.code === 'string' && it.code !== 'OK' ? L.photoReadText('response', it.code) : L.PHOTO_TEXT.unavailable };
+        },
+      },
+      newOperationId: function (epoch) { return L.newOperationId(epoch, Date.now(), randomBytes()); },
+      cover: function (on) { // 重ねる間は、下の画面を操作できないようにする
+        show('count-layer', on);
+        $('topbar').inert = on;
+        var main = document.querySelector ? document.querySelector('main') : null;
+        if (main) main.inert = on;
+      },
+      badge: function (on) { setText('to-home', on ? '品目を選ぶ（点数管理の保存を確かめてください）' : '品目を選ぶ'); },
+      label: function (item) { var m = countModules(item); return m ? Q.svgOf(document, item, m, measureText()) : null; },
+      sheetCount: Q.sheetCount,
+      print: function (faces, items) {
+        clearPrint();
+        countPrinting = laySheets(faces, items, function (x) { return x; }, countModules);
+        if (!countPrinting) { clearPrint(); return false; } // 1 枚でも作れなければ刷らない
+        try { window.print(); } catch (e) { /* 開けなかった: 案内の文を出している */ }
+        return true;
+      },
+      printDone: function () { if (countPrinting) { countPrinting = false; clearPrint(); } },
+    });
+    show('to-home', true);
+    $('to-home').addEventListener('click', function () { if (canAct() && !state.navLoading) countUi.home(); });
+  }
   function labelShown(x) { return state.labels.all || x.labelPrintedAt === '' || x.labelDateInvalid === true; }
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function chosenRolls() { var lb = state.labels; return lb.rolls.filter(function (x) { return has(lb.chosen, x.rollId) && x.labelDateInvalid !== true; }); } // 選べないロールは、選びに残っていても数えず刷らない
@@ -3574,22 +3641,17 @@
   }
   function labelsSettled() { if (state.labels.loaded) labelsReread(); else state.labelsSeq += 1; } // 初めて開く途中なら、その返事を古いものとして扱う（readLabels）
 
-  // 「印刷する」: 選んだロールを一覧の順に面へ並べ、ブラウザの印刷を開く
-  function printLabels() {
-    var lb = state.labels, items = chosenRolls();
-    if (!labelsReady() || lb.confirm || lb.printing || items.length === 0 || items.length > Q.MARK_MAX || lb.faces.length === 0) return;
-    result('');
-    lb.dropped = []; lb.said = null; lb.wantNote = '';
-    clearPrint();
+  // 選んだ面へラベルを並べる（生地と点数管理で共用）。itemOf: 刷る項目、modulesOf: その QR の升（作れなければ null）。返す: 全部作れたか
+  function laySheets(useFaces, items, itemOf, modulesOf) {
     var layer = $('print-layer');
     var ios = Q.isIos(window.navigator), inset = ios ? Q.IOS_SHEET.inset : 0; // iPhone は紙に余白を足すので、その分を引いて置く（label.js の IOS_SHEET）
-    var made = Q.sheetsOf(lb.faces, items).every(function (faces) {
+    return Q.sheetsOf(useFaces, items).every(function (faces) {
       var sheet = document.createElement('div');
       sheet.className = 'sheet';
       if (ios) { sheet.style.width = Q.IOS_SHEET.width + 'mm'; sheet.style.height = Q.IOS_SHEET.height + 'mm'; }
       layer.appendChild(sheet);
       return faces.every(function (f) {
-        var item = labelItem(f.item), m = modulesFor(item);
+        var item = itemOf(f.item), m = modulesOf(item);
         if (!m) return false;
         var svg = Q.svgOf(document, item, m, measureText()), at = Q.facePos(f.face);
         svg.style.left = (at.left - inset) + 'mm'; svg.style.top = (at.top - inset) + 'mm'; svg.style.width = Q.SHEET.faceWidth + 'mm'; svg.style.height = Q.SHEET.faceHeight + 'mm';
@@ -3597,6 +3659,16 @@
         return true;
       });
     });
+  }
+
+  // 「印刷する」: 選んだロールを一覧の順に面へ並べ、ブラウザの印刷を開く
+  function printLabels() {
+    var lb = state.labels, items = chosenRolls();
+    if (!labelsReady() || lb.confirm || lb.printing || items.length === 0 || items.length > Q.MARK_MAX || lb.faces.length === 0) return;
+    result('');
+    lb.dropped = []; lb.said = null; lb.wantNote = '';
+    clearPrint(); countPrinting = false;
+    var made = laySheets(lb.faces, items, labelItem, modulesFor);
     if (!made) { clearPrint(); resultBad('op', Q.TEXT.cannotMake); renderAll(); return; } // 1 本でも作れなければ刷らない
     lb.printing = items;
     lb.printSign = false; lb.printHint = false;
@@ -3722,7 +3794,7 @@
   var labelRows = { pickKey: null, pick: [], confKey: null, conf: [] }; // 出している行（中身が替わったときだけ描き直す）
   function renderLabels() {
     var lb = state.labels;
-    if (!lb.printing && !lb.confirm) clearPrint(); // 刷る中身は、確かめが終わるまで残す（printEnded の注）
+    if (!lb.printing && !lb.confirm && !countPrinting) clearPrint(); // 刷る中身は、確かめが終わるまで残す（printEnded の注）
     var conf = lb.confirm, waiting = ownWaiting(), ready = labelsReady();
     $('labels-f-new').checked = !lb.all; $('labels-f-all').checked = lb.all;
     Q.ALL_FACES.forEach(function (f) { var c = $('labels-face-' + f); c.checked = lb.faces.indexOf(f) >= 0; c.disabled = !!lb.printing; });
@@ -5142,6 +5214,7 @@
   function wire() {
     if (cfg.label) { setText('env-label', cfg.label); show('env-label', true); }
     bindGuide();
+    mountCount();
     $('list-search').addEventListener('input', function () { applySearch(); });
     $('list-supplier').addEventListener('change', function () { applySearch(); });
     $('list-instock').addEventListener('click', function () { var b = $('list-instock'); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); applySearch(); });
@@ -5300,7 +5373,7 @@
     }
     if (dev && $('dev-photo')) $('dev-photo').addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; devPhoto(f); e.target.value = ''; }); // 同じ写真を続けて選べるように空に戻す
     // 結果の分からない保存（別の本人に残したものを含む）があるまま閉じようとしたら止める（AC-U-Q-12）
-    window.addEventListener('beforeunload', function (e) { if (state.pending || state.aside.length > 0 || (state.intake && state.intake.touched)) { e.preventDefault(); e.returnValue = ''; } }); // 入荷登録の入力の途中も止める（AC-U-I-8）
+    window.addEventListener('beforeunload', function (e) { if (state.pending || state.aside.length > 0 || (state.intake && state.intake.touched) || (countUi && countUi.busy())) { e.preventDefault(); e.returnValue = ''; } }); // 入荷登録の入力の途中も止める（AC-U-I-8）
     msg('');
     result('');
     storeLoad(); // 前にページを閉じたときの、結果を待つ保存（C-2 の 1-3）

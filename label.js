@@ -45,6 +45,11 @@
   ];
   var NONE = '登録なし';
   var FACES = ['内表', '外表'];
+  // 点数管理の商品の面（商品の ID を持つ項目）
+  var ITEM_LINES = [
+    { key: 'itemName', size: 7, bold: true, max: 4, gap: 0 },
+    { key: 'group', size: 4.6, bold: false, max: 2, gap: 2.4 },
+  ];
   var RING = { padX: 1.2, up: 1.05, down: 0.32, line: 0.4, gap: 2.2 }; // 丸: 左右の空き・文字の下の線から上と下（文字の大きさの倍）・線の太さ・言葉の間の空き
   var LINE_HEIGHT = 1.25;
   var FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP",sans-serif';
@@ -105,6 +110,28 @@
     if (text.indexOf(pageUrl + '?') !== 0 || text.indexOf('#') >= 0) return null;
     var pairs = pairsOf(text.slice(pageUrl.length + 1));
     return pairs.length === 3 ? idsOf(pairs) : null;
+  }
+  // ---- 点数管理の商品の QR（計画 zc-2026-12-count ── count-spec §5）。生地の QR の形は変えない ----
+  /** 商品の QR の中身。置き場の設定が無い・ID の形が違うときは null */
+  function itemQrContent(pageUrl, itemId) { return pageUrlOk(pageUrl) && typeof itemId === 'string' && ROLL_ID_FORM.test(itemId) ? pageUrl + '?v=' + QR_VERSION + '&item_id=' + itemId : null; }
+  // v と item_id のちょうど 2 つ（順は問わない）
+  function itemIdOf(pairs) {
+    var o = {};
+    pairs.forEach(function (p) { o[p[0]] = p[1]; });
+    return pairs.length === 2 && o.v === String(QR_VERSION) && typeof o.item_id === 'string' && ROLL_ID_FORM.test(o.item_id) ? o.item_id : null;
+  }
+  /** 読んだ QR が商品のものなら商品の ID、ほかは null */
+  function parseItemQr(text, pageUrl) {
+    if (typeof text !== 'string' || !pageUrlOk(pageUrl) || text.indexOf(pageUrl + '?') !== 0 || text.indexOf('#') >= 0) return null;
+    return itemIdOf(pairsOf(text.slice(pageUrl.length + 1)));
+  }
+  /** 標準カメラから入った URL に item_id が在るか。{ found, itemId: 形が違えば null, search: QR の値を除いた検索の部分 } */
+  function takeItemEntry(search) {
+    var pairs = pairsOf(typeof search === 'string' ? search.replace(/^\?/, '') : '');
+    if (!pairs.some(function (p) { return p[0] === 'item_id'; })) return { found: false, itemId: null, search: search };
+    var ours = function (p) { return ['v', 'item_id', 'fabric_id', 'roll_id'].indexOf(p[0]) >= 0; };
+    var rest = pairs.filter(function (p) { return !ours(p); }).map(function (p) { return p[0] + '=' + p[1]; }).join('&');
+    return { found: true, itemId: itemIdOf(pairs.filter(ours)), search: rest === '' ? '' : '?' + rest };
   }
   /** 標準カメラから入ったときの URL（AC-QR-U-6）: 3 つの値を取り出し、3 つを除いた検索の部分を返す */
   function takeEntry(search) {
@@ -202,7 +229,7 @@
   function layout(item, measure) {
     var width = BOX.right - TEXT_LEFT;
     var blocks = [];
-    LINES.forEach(function (ln) {
+    (item.itemId ? ITEM_LINES : LINES).forEach(function (ln) {
       if (ln.key === 'faceSide') { blocks.push({ ln: ln, size: ln.size, lines: [null] }); return; }
       var t = lineText(ln, item);
       if (t === '') return;
@@ -262,7 +289,7 @@
   function svgOf(doc, item, modules, measure) {
     var NS = 'http://www.w3.org/2000/svg';
     var make = function (tag, attrs) { var e = doc.createElementNS(NS, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, String(attrs[k])); }); return e; };
-    var svg = make('svg', { viewBox: '0 0 ' + SHEET.faceWidth + ' ' + SHEET.faceHeight, role: 'img', 'aria-label': 'ラベル ' + valueText(item.rollLabel) });
+    var svg = make('svg', { viewBox: '0 0 ' + SHEET.faceWidth + ' ' + SHEET.faceHeight, role: 'img', 'aria-label': 'ラベル ' + valueText(item.itemId ? item.itemName : item.rollLabel) });
     var b = qrBox(modules.length);
     svg.appendChild(make('path', { d: qrPath(modules), fill: '#000', 'shape-rendering': 'crispEdges', transform: 'translate(' + b.left + ' ' + b.top + ') scale(' + b.pitch + ')' }));
     layout(item, measure).forEach(function (x) {
@@ -327,7 +354,7 @@
 
   return {
     TEXT: TEXT, MARK_MAX: MARK_MAX, SHEET: SHEET, BOX: BOX, QR_VERSION: QR_VERSION,
-    deletedText: deletedText, qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, rollLabelOf: rollLabelOf,
+    deletedText: deletedText, qrContent: qrContent, parseQr: parseQr, takeEntry: takeEntry, itemQrContent: itemQrContent, parseItemQr: parseItemQr, takeItemEntry: takeItemEntry, rollLabelOf: rollLabelOf,
     IOS_SHEET: IOS_SHEET, isIos: isIos, ALL_FACES: ALL_FACES, facePos: facePos, sheetCount: sheetCount, sheetsOf: sheetsOf, layout: layout, qrBox: qrBox, modulesOf: modulesOf, qrPath: qrPath,
     measurer: measurer, svgOf: svgOf, canvasOf: canvasOf, listValid: listValid, reconcile: reconcile, printedText: printedText, valueText: valueText,
   };
