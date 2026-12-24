@@ -51,6 +51,12 @@
   var STUCK_TEXT = '結果を確かめられませんでした。このページを閉じたり、入れ直したりしないでください（二重になることがあります）。持ち主に知らせ、直ったら「送り直す」を押してください';
   var PHOTO_AGAIN = ['ID_RETRY_EXHAUSTED', 'DATA_CONFLICT']; // 断られても、同じ写真をもう一度送れる答え（生地と同じ）
 
+  var INFO = ['supplier', 'modelNo', 'size', 'keywords']; // 品種・商品名のほかの、文字の欄
+  /** 仕入先・型番・サイズ・検索用ワードを 1 行に（空の欄は出さない） */
+  function infoText(x) { return (x.supplier ? '・' + x.supplier : '') + (x.modelNo ? '・型番 ' + x.modelNo : '') + (x.size ? '・サイズ ' + x.size : '') + (x.keywords ? '・検索用 ' + x.keywords : ''); }
+  /** 検索: 商品名・型番・仕入先・検索用ワードのどれかに含まれるか（全角半角・大文字小文字・空白の違いは同じと見る） */
+  function matches(x, key) { return [x.name, x.modelNo, x.supplier, x.keywords].some(function (v) { return nameKey(v).indexOf(key) >= 0; }); }
+
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function oneLine(v) { return String(v).trim(); }
   function textOk(v, max) { return v.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v); }
@@ -58,7 +64,7 @@
   /** 入れた数（全角も読む）。整数の形でなければ null */
   function numberOf(v) { var s = String(v).normalize('NFKC').trim(); return /^[0-9]{1,6}$/.test(s) ? Number(s) : null; }
   function itemValid(x) {
-    return !!x && typeof x === 'object' && typeof x.itemId === 'string' && typeof x.group === 'string' && typeof x.name === 'string' && typeof x.supplier === 'string' &&
+    return !!x && typeof x === 'object' && typeof x.itemId === 'string' && typeof x.group === 'string' && typeof x.name === 'string' && INFO.every(function (k) { return typeof x[k] === 'string'; }) &&
       typeof x.active === 'boolean' && typeof x.rev === 'number' && typeof x.counts === 'number' && typeof x.moves === 'number' && (x.broken === true ? x.qty === null : typeof x.qty === 'number') &&
       Array.isArray(x.photos) && x.photos.every(function (p) { return !!p && typeof p.photoId === 'string' && typeof p.slot === 'number'; });
   }
@@ -92,7 +98,11 @@
     if (!textOk(g, 30)) return '品種は 30 字までです';
     if (n === '') return '商品名を入れてください';
     if (!textOk(n, 100)) return '商品名は 100 字までです';
-    return textOk(s, 100) ? '' : '仕入先は 100 字までです';
+    if (s === '') return '仕入先を入れてください';
+    if (!textOk(s, 100)) return '仕入先は 100 字までです';
+    if (!textOk(oneLine(f.modelNo), 100)) return '型番は 100 字までです';
+    if (!textOk(oneLine(f.size), 100)) return 'サイズは 100 字までです';
+    return textOk(oneLine(f.keywords), 200) ? '' : '検索用ワードは 200 字までです';
   }
 
   function mount(D) {
@@ -322,7 +332,7 @@
 
     // ---- 一覧 ----
     function list() {
-      var search = el('input', { type: 'search', value: S.search, placeholder: '商品名で探す', 'aria-label': '商品名で探す', autocomplete: 'off', on: { input: function (e) { S.search = e.target.value; sync(); } } });
+      var search = el('input', { type: 'search', value: S.search, placeholder: '商品名・型番・仕入先などで探す', 'aria-label': '商品名・型番・仕入先・検索用ワードで探す', autocomplete: 'off', on: { input: function (e) { S.search = e.target.value; sync(); } } });
       var off = btn('使わない商品も表示', function () { S.showOff = !S.showOff; sync(); }, 'toggle'), rows = el('ul', { cls: 'list' }), none = el('p', { cls: 'sub' });
       var add = btn('商品を登録', function () { openForm(null); }), pr = btn('QRを印刷', function () { openPrint(null); });
       return {
@@ -330,7 +340,7 @@
         kids: [btn('QRを読む', function () { close(); D.openScan(); }, 'primary'), el('label', { cls: 'search' }, [search]), el('div', { cls: 'row' }, [pr, add, off, btn('読み直す', load)]), rows, none],
         sync: function () {
           var key = nameKey(S.search), all = (S.items || []).filter(function (x) { return x.group === S.group && (x.active || (S.showOff && D.isAdmin())); });
-          var hit = all.filter(function (x) { return nameKey(x.name).indexOf(key) >= 0; });
+          var hit = all.filter(function (x) { return matches(x, key); });
           fill(rows, hit, function () {
             return hit.map(function (x) {
               return el('li', {}, [el('button', { type: 'button', cls: 'rowbtn count-row', on: { click: function () { goItem(x.itemId); } } }, [
@@ -425,7 +435,7 @@
         title: '商品', back: leaveItem, backText: '‹ 一覧', kids: [el('div', { cls: 'count-headrow' }, [head, el('div', {}, [name, sub])]), qty, stop, work, el('div', { cls: 'row' }, [pr, fix, btn('読み直す', function () { S.note = null; load(); loadHistory(); })]), el('h2', { text: '写真' }), pics, picText, addPic, againPic, file, swap, oldBox, el('h2', { text: '履歴' }), hist, histText],
         sync: function () {
           var x = item(), can = !!x && x.active && !x.broken, t = TYPES.filter(function (y) { return y.type === d.type; })[0];
-          put(name, x ? x.name : ''); put(sub, x ? x.group + (x.supplier ? '・' + x.supplier : '') : ''); put(qty, x ? qtyText(x) : '');
+          put(name, x ? x.name : ''); put(sub, x ? x.group + infoText(x) : ''); put(qty, x ? qtyText(x) : '');
           put(stop, !x || can ? '' : x.broken ? REFUSED.DATA_CONFLICT : '「使わない」にした商品です。増減はできません');
           work.hidden = !can;
           var lock = !ready();
@@ -448,7 +458,7 @@
           var h = S.hist || { rows: null, text: '' };
           fill(hist, [h.rows], function () {
             return (h.rows || []).map(function (r) {
-              var what = r.type.indexOf('photo_') === 0 ? '' : r.after === null ? (r.delta > 0 ? '＋' : r.delta < 0 ? '−' : '±') + Math.abs(r.delta) + ' 個' : r.type === 'count' ? r.after + ' 個に（' + (r.delta > 0 ? '＋' : r.delta < 0 ? '−' : '±') + Math.abs(r.delta) + '）' : r.type === 'register' || r.type === 'edit' ? r.group + '・' + r.name + (r.supplier ? '・' + r.supplier : '') + (r.active ? '' : '・使わない') : (r.delta > 0 ? '＋' : '−') + Math.abs(r.delta) + ' 個 → ' + r.after + ' 個';
+              var what = r.type.indexOf('photo_') === 0 ? '' : r.after === null ? (r.delta > 0 ? '＋' : r.delta < 0 ? '−' : '±') + Math.abs(r.delta) + ' 個' : r.type === 'count' ? r.after + ' 個に（' + (r.delta > 0 ? '＋' : r.delta < 0 ? '−' : '±') + Math.abs(r.delta) + '）' : r.type === 'register' || r.type === 'edit' ? r.group + '・' + r.name + infoText(r) + (r.active ? '' : '・使わない') : (r.delta > 0 ? '＋' : '−') + Math.abs(r.delta) + ' 個 → ' + r.after + ' 個';
               return el('li', {}, [el('div', { cls: 'hist-l1' }, [el('strong', { text: TYPE_NAMES[r.type] || r.type }), el('span', { text: what })]),
                 el('div', { cls: 'hist-l2 sub', text: r.at.slice(0, 16).replace('T', ' ') + '・' + r.actorName + (r.person ? '・' + (r.type === 'discard' ? '廃棄者 ' : '使用者 ') + r.person : '') + (r.note ? '・' + r.note : '') })]);
             });
@@ -462,13 +472,13 @@
     function openForm(x) {
       if (!D.isAdmin()) return;
       var last = S.items && S.items.length ? S.items[S.items.length - 1] : null;
-      S.form = x ? { base: x, itemId: x.itemId, group: x.group, name: x.name, supplier: x.supplier, active: x.active } : { itemId: null, group: S.group || '', name: '', supplier: last ? last.supplier : '', active: true, from: S.screen };
+      S.form = x ? { base: x, itemId: x.itemId, group: x.group, name: x.name, supplier: x.supplier, modelNo: x.modelNo, size: x.size, keywords: x.keywords, active: x.active } : { itemId: null, group: S.group || '', name: '', supplier: last ? last.supplier : '', modelNo: '', size: '', keywords: '', active: true, from: S.screen };
       show('form');
     }
     function form() {
       var f = S.form;
       var input = function (k) { return el('input', { type: 'text', autocomplete: 'off', on: { input: function (e) { f[k] = e.target.value; sync(); } } }); };
-      var ins = { group: input('group'), name: input('name'), supplier: input('supplier') }, picks = el('div', { cls: 'picks' });
+      var ins = { group: input('group'), name: input('name'), supplier: input('supplier'), modelNo: input('modelNo'), size: input('size'), keywords: input('keywords') }, picks = el('div', { cls: 'picks' });
       var active = el('input', { type: 'checkbox', on: { change: function (e) { f.active = e.target.checked === true; sync(); } } });
       var now = el('p', { cls: 'sub' }), problem = el('p', { cls: 'sub' }), save = btn(f.itemId ? '直す' : '登録', saveForm, 'primary');
       function cur() { return (S.items || []).filter(function (y) { return y.itemId === f.itemId; })[0] || null; }
@@ -476,7 +486,7 @@
       function rebase() {
         var x = f.itemId ? cur() : null;
         if (!x || S.pending || x.rev === f.base.rev) return;
-        ['group', 'name', 'supplier', 'active'].forEach(function (k) { if (f[k] === f.base[k]) f[k] = x[k]; });
+        ['group', 'name', 'active'].concat(INFO).forEach(function (k) { if (f[k] === f.base[k]) f[k] = x[k]; });
         f.base = x;
         var told = 'ほかの人が登録内容を変えました。「いまの登録」を確かめてから保存してください', had = S.note && S.note.tone === 'bad' ? S.note.text : '';
         if (had !== '保存していません。' + REFUSED.VERSION_CONFLICT) S.note = { text: (had ? had + '。' : '') + told, tone: 'bad' }; // 断られた理由が出ていれば、その後ろに足す
@@ -485,20 +495,20 @@
         if (!ready() || !D.isAdmin() || formProblem(f) !== '') return;
         var g = oneLine(f.group), same = groupsOf(S.items).filter(function (y) { return nameKey(y.name) === nameKey(g); })[0];
         if (same && !(f.itemId && same.items === 1 && f.base.group === same.name)) g = same.name; // 書き方だけ違う同じ品種を増やさない（その品種の商品がこれ 1 つなら、書き方を直せる）
-        var body = { kind: 'countRegister', group: g, name: oneLine(f.name), supplier: oneLine(f.supplier) };
+        var body = { kind: 'countRegister', group: g, name: oneLine(f.name), supplier: oneLine(f.supplier), modelNo: oneLine(f.modelNo), size: oneLine(f.size), keywords: oneLine(f.keywords) };
         if (f.itemId) { var x = cur(); if (!x) return; body.kind = 'countEdit'; body.itemId = x.itemId; body.rev = f.base.rev; body.active = f.active; }
         send(body, body.name + ' の' + (f.itemId ? '登録内容' : '登録'), function (y) {
           if (S.form !== f || S.screen !== 'form') return;
-          if (f.itemId) { S.itemId = y.itemId; S.draft = freshDraft(); S.group = y.group; show('item', true); loadHistory(); } else { S.group = y.group; f.group = y.group; f.name = ''; }
+          if (f.itemId) { S.itemId = y.itemId; S.draft = freshDraft(); S.group = y.group; show('item', true); loadHistory(); } else { S.group = y.group; f.group = y.group; f.name = f.modelNo = f.size = f.keywords = ''; }
         });
       }
       return {
         title: f.itemId ? '登録内容を直す' : '商品を登録', backText: '‹ 戻る', back: function () { if (f.itemId) goItem(f.itemId); else if (S.group !== null && f.from !== 'home') goList(S.group); else toHome(); },
-        kids: [now, field('品種（必須）', ins.group), picks, field('商品名（必須）', ins.name), field('仕入先（任意）', ins.supplier), f.itemId ? el('label', { cls: 'check' }, [active, el('span', { text: 'この商品を使う' })]) : null, problem, save],
+        kids: [now, field('品種（必須）', ins.group), picks, field('商品名（必須）', ins.name), field('仕入先（必須）', ins.supplier), field('型番（任意）', ins.modelNo), field('サイズ（任意）', ins.size), field('検索用ワード（任意・メーカーの正式な品名など）', ins.keywords), f.itemId ? el('label', { cls: 'check' }, [active, el('span', { text: 'この商品を使う' })]) : null, problem, save],
         before: rebase,
         sync: function () {
           var lock = !ready(), x = cur(), gs = groupsOf(S.items || []);
-          put(now, x ? 'いまの登録: ' + x.group + '・' + x.name + (x.supplier ? '・' + x.supplier : '') + (x.active ? '' : '・使わない') : '');
+          put(now, x ? 'いまの登録: ' + x.group + '・' + x.name + infoText(x) + (x.active ? '' : '・使わない') : '');
           Object.keys(ins).forEach(function (k) { if (ins[k].value !== f[k]) ins[k].value = f[k]; ins[k].disabled = lock; });
           active.checked = f.active; active.disabled = lock;
           fill(picks, [gs, lock], function () { return gs.map(function (g) { var b = btn(g.name, function () { f.group = g.name; sync(); }); b.disabled = lock; return b; }); });
